@@ -108,8 +108,8 @@ export function steadView(hf: number, collateralUsd: number, debtUsd: number, lt
 
 /** Real positions with debt ≥ `minDebtUsd` and HF in [1, maxHf), most at risk first. */
 /** `users` replaces the recent-borrower search (the panel feed keeps its own growing list); `rpc` replaces the default client. */
-export async function scan(opts: { blocks?: number; maxHf?: number; minDebtUsd?: number; includeEmode?: boolean; users?: Address[]; rpc?: PublicClient; reserves?: ReserveInfo[] } = {}): Promise<MainnetPosition[]> {
-  const { blocks = 9_000, maxHf = 1.3, minDebtUsd = 1_000, includeEmode = false, rpc = client } = opts;
+export async function scan(opts: { blocks?: number; maxHf?: number; minDebtUsd?: number; includeEmode?: boolean; users?: Address[]; rpc?: PublicClient; reserves?: ReserveInfo[]; pool?: Address } = {}): Promise<MainnetPosition[]> {
+  const { blocks = 9_000, maxHf = 1.3, minDebtUsd = 1_000, includeEmode = false, rpc = client, pool = AAVE_POOL } = opts;
   const users = opts.users ?? (await recentBorrowers(blocks));
   const out: MainnetPosition[] = [];
   for (let i = 0; i < users.length; i += 200) {
@@ -117,8 +117,8 @@ export async function scan(opts: { blocks?: number; maxHf?: number; minDebtUsd?:
     const res = await rpc.multicall({
       multicallAddress: MULTICALL3,
       contracts: batch.flatMap((u) => [
-        { address: AAVE_POOL, abi: poolAbi, functionName: "getUserAccountData", args: [u] } as const,
-        { address: AAVE_POOL, abi: poolAbi, functionName: "getUserEMode", args: [u] } as const,
+        { address: pool, abi: poolAbi, functionName: "getUserAccountData", args: [u] } as const,
+        { address: pool, abi: poolAbi, functionName: "getUserEMode", args: [u] } as const,
       ]),
       allowFailure: true,
     });
@@ -137,23 +137,23 @@ export async function scan(opts: { blocks?: number; maxHf?: number; minDebtUsd?:
       out.push({ address: batch[j], emode, hf, collateralUsd, debtUsd, ltBps, bonusBps: FALLBACK_BONUS_BPS, collateral: [], atTrigger: steadView(hf, collateralUsd, debtUsd, ltBps) });
     });
   }
-  await addBonuses(out, rpc, opts.reserves);
+  await addBonuses(out, rpc, opts.reserves, pool);
   return out.sort((a, b) => a.hf - b.hf);
 }
 
 export interface ReserveInfo { asset: Address; bit: number; aToken: Address; decimals: number; bonusBps: number; price: bigint }
 
 /** Every reserve's bonus, decimals, aToken and oracle price (all found from the Pool itself). */
-export async function reserveInfo(rpc: PublicClient = client): Promise<ReserveInfo[]> {
+export async function reserveInfo(rpc: PublicClient = client, pool: Address = AAVE_POOL): Promise<ReserveInfo[]> {
   const client = rpc;
-  const assets = await client.readContract({ address: AAVE_POOL, abi: poolAbi, functionName: "getReservesList" });
-  const provider = await client.readContract({ address: AAVE_POOL, abi: poolAbi, functionName: "ADDRESSES_PROVIDER" });
+  const assets = await client.readContract({ address: pool, abi: poolAbi, functionName: "getReservesList" });
+  const provider = await client.readContract({ address: pool, abi: poolAbi, functionName: "ADDRESSES_PROVIDER" });
   const oracle = await client.readContract({ address: provider, abi: providerAbi, functionName: "getPriceOracle" });
   const res = await client.multicall({
     multicallAddress: MULTICALL3,
     allowFailure: false,
     contracts: assets.flatMap((a) => [
-      { address: AAVE_POOL, abi: poolAbi, functionName: "getReserveData", args: [a] } as const,
+      { address: pool, abi: poolAbi, functionName: "getReserveData", args: [a] } as const,
       { address: oracle, abi: oracleAbi, functionName: "getAssetPrice", args: [a] } as const,
     ]),
   });
@@ -172,13 +172,13 @@ export async function reserveInfo(rpc: PublicClient = client): Promise<ReserveIn
 }
 
 /** Each position's liquidation bonus, weighted by the value of the reserves it uses as collateral. */
-async function addBonuses(rows: MainnetPosition[], client: PublicClient, known?: ReserveInfo[]): Promise<void> {
+async function addBonuses(rows: MainnetPosition[], client: PublicClient, known?: ReserveInfo[], pool: Address = AAVE_POOL): Promise<void> {
   if (!rows.length) return;
-  const reserves = known ?? (await reserveInfo(client));
+  const reserves = known ?? (await reserveInfo(client, pool));
   const confs = await client.multicall({
     multicallAddress: MULTICALL3,
     allowFailure: true,
-    contracts: rows.map((r) => ({ address: AAVE_POOL, abi: poolAbi, functionName: "getUserConfiguration", args: [r.address] }) as const),
+    contracts: rows.map((r) => ({ address: pool, abi: poolAbi, functionName: "getUserConfiguration", args: [r.address] }) as const),
   });
   for (let k = 0; k < rows.length; k++) {
     const c = confs[k];

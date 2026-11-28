@@ -1,4 +1,4 @@
-// READ-ONLY feed for the front end's mainnet panel: real Aave V3 positions on Ethereum mainnet
+// READ-ONLY feed for the front end's mainnet panel: real Aave V3 positions on a mainnet market (Ethereum, Base)
 // near Stead's trigger, positions that crossed it, and real Aave liquidations beside what a Stead
 // rescue would have charged. Public reads only (logs and view calls): no account, no key, no
 // transaction. RPC URLs (which may carry a key) never appear in the output or the logs.
@@ -8,7 +8,7 @@
 // borrower, the near-trigger subset priced with the contract's formulas and the stewards' real
 // strategies (`mainnet.ts`), and the result as one JSON file.
 import { createPublicClient, fallback, http, parseAbi, parseAbiItem, hexToString, type Address, type PublicClient } from "viem";
-import { mainnet } from "viem/chains";
+import { base, mainnet } from "viem/chains";
 import { AAVE_POOL, STEAD, scan, reserveInfo, steadView, type MainnetPosition, type ReserveInfo } from "./mainnet.js";
 
 const MULTICALL3: Address = "0xcA11bde05977b3631167028862bE2a173976CA11";
@@ -24,12 +24,19 @@ const oracleAbi = parseAbi(["function getAssetPrice(address) view returns (uint2
 const symbolAbi = parseAbi(["function symbol() view returns (string)"]);
 const symbolBytesAbi = parseAbi(["function symbol() view returns (bytes32)"]);
 
+/** One Aave V3 market a feed covers: its Pool, how many blocks a log query may span, and how many
+ *  blocks make the 7-day history a fresh feed starts with (Base makes a block every 0.2 s). */
+export interface PanelMarket { chain: "ethereum" | "base"; name: string; pool: Address; chunk: bigint; backfill: number }
+export const PANEL_MARKETS: Record<PanelMarket["chain"], PanelMarket> = {
+  ethereum: { chain: "ethereum", name: "Ethereum", pool: AAVE_POOL, chunk: 2_000n, backfill: 50_400 },
+  // Aave V3 Base (bgd-labs address book), the pool of the contract's Base market
+  base: { chain: "base", name: "Base", pool: "0xA238Dd80C259a72e81d7e4664a9801593F98d1c5", chunk: 40_000n, backfill: 3_024_000 },
+};
+
 /** Positions shown and counted as "near the trigger". */
 export const NEAR = { maxHf: 1.3, minDebtUsd: 1_000 };
 /** How much history the feed keeps. */
 export const KEEP = { days: 30, triggers: 500, liquidations: 500 };
-/** Log ranges per request (public RPCs cap them). */
-const CHUNK = 2_000n;
 /** At most this many liquidations get the archive reads (position and prices just before) per cycle, this many at a time. */
 const DETAIL_PER_CYCLE = 300;
 const DETAIL_PARALLEL = 8;
@@ -98,7 +105,7 @@ export interface PanelPosition {
 
 export interface PanelFeed {
   generated: string;
-  chain: "ethereum";
+  chain: PanelMarket["chain"];
   readOnly: true;
   source: string;
   block: number;
@@ -235,8 +242,8 @@ const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 // ───────────────────────────── chain reads ─────────────────────────────
 
 /** A client that tries each URL in order. */
-export function panelClient(urls: string[]): PublicClient {
-  return createPublicClient({ chain: mainnet, batch: { multicall: false }, transport: fallback(urls.map((u) => http(u, { retryCount: 1, timeout: 20_000 }))) }) as PublicClient;
+export function panelClient(urls: string[], chain: PanelMarket["chain"] = "ethereum"): PublicClient {
+  return createPublicClient({ chain: chain === "base" ? base : mainnet, batch: { multicall: false }, transport: fallback(urls.map((u) => http(u, { retryCount: 1, timeout: 20_000 }))) }) as PublicClient;
 }
 
 async function symbols(rpc: PublicClient, assets: Address[]): Promise<Map<string, string>> {
@@ -253,7 +260,7 @@ async function symbols(rpc: PublicClient, assets: Address[]): Promise<Map<string
 }
 
 /** Health of every borrower in one pass (200 per multicall). Non-eMode with debt only. */
-async function healthOfAll(rpc: PublicClient, users: Address[]): Promise<Record<string, { hf: number; debtUsd: number; collateralUsd: number; ltBps: number }>> {
+async function healthOfAll(rpc: PublicClient, users: Address[], pool: Address): Promise<Record<string, { hf: number; debtUsd: number; collateralUsd: number; ltBps: number }>> {
   const out: Record<string, { hf: number; debtUsd: number; collateralUsd: number; ltBps: number }> = {};
   for (let i = 0; i < users.length; i += 200) {
     const batch = users.slice(i, i + 200);
@@ -261,8 +268,8 @@ async function healthOfAll(rpc: PublicClient, users: Address[]): Promise<Record<
       multicallAddress: MULTICALL3,
       allowFailure: true,
       contracts: batch.flatMap((u) => [
-        { address: AAVE_POOL, abi: poolAbi, functionName: "getUserAccountData", args: [u] } as const,
-        { address: AAVE_POOL, abi: poolAbi, functionName: "getUserEMode", args: [u] } as const,
+        { address: pool, abi: poolAbi, functionName: "getUserAccountData", args: [u] } as const,
+        { address: pool, abi: poolAbi, functionName: "getUserEMode", args: [u] } as const,
       ]),
     });
     batch.forEach((u, j) => {
@@ -278,24 +285,24 @@ async function healthOfAll(rpc: PublicClient, users: Address[]): Promise<Record<
 }
 
 /** New Borrow and LiquidationCall logs. Backfill chunks older than the RPC serves are skipped and the coverage start moves up. */
-async function readLogs(rpc: PublicClient, state: PanelState, head: number, backfill: number): Promise<{ borrowers: Address[]; liqs: { tx: string; block: number; logIndex: number; args: any }[] }> {
+async function readLogs(rpc: PublicClient, state: PanelState, head: number, backfill: number, m: PanelMarket): Promise<{ borrowers: Address[]; liqs: { tx: string; block: number; logIndex: number; args: any }[] }> {
   const fresh = state.toBlock === 0;
   const start = fresh ? Math.max(0, head - backfill) : state.toBlock + 1;
   if (fresh) state.fromBlock = start;
   const borrowers: Address[] = [];
   const liqs: { tx: string; block: number; logIndex: number; args: any }[] = [];
-  for (let from = BigInt(start); from <= BigInt(head); from += CHUNK) {
-    const to = from + CHUNK - 1n > BigInt(head) ? BigInt(head) : from + CHUNK - 1n;
+  for (let from = BigInt(start); from <= BigInt(head); from += m.chunk) {
+    const to = from + m.chunk - 1n > BigInt(head) ? BigInt(head) : from + m.chunk - 1n;
     try {
       const [b, l] = await Promise.all([
-        rpc.getLogs({ address: AAVE_POOL, event: BORROW, fromBlock: from, toBlock: to }),
-        rpc.getLogs({ address: AAVE_POOL, event: LIQUIDATION, fromBlock: from, toBlock: to }),
+        rpc.getLogs({ address: m.pool, event: BORROW, fromBlock: from, toBlock: to }),
+        rpc.getLogs({ address: m.pool, event: LIQUIDATION, fromBlock: from, toBlock: to }),
       ]);
       for (const x of b) borrowers.push(x.args.onBehalfOf as Address);
       for (const x of l) liqs.push({ tx: x.transactionHash!, block: Number(x.blockNumber), logIndex: Number(x.logIndex), args: x.args });
     } catch (e) {
       // a backfill chunk the RPC no longer serves: start coverage after it
-      if (fresh && Number(to) < head - 9_000) {
+      if (fresh && Number(to) < head - Math.round(backfill / 5.6)) { // older than about the last day
         state.fromBlock = Number(to) + 1;
         state.coverageNote = `history before block ${state.fromBlock} not served by the RPCs (${scrub(e)})`;
         continue;
@@ -316,7 +323,7 @@ async function blockTimes(rpc: PublicClient, blocks: number[]): Promise<Map<numb
 }
 
 /** The archive reads for a liquidation: the position and both prices one block before. Falls back to latest prices (marked). */
-async function detail(rpc: PublicClient, l: Liquidation, oracle: Address, byAsset: Map<string, ReserveInfo>): Promise<void> {
+async function detail(rpc: PublicClient, l: Liquidation, oracle: Address, byAsset: Map<string, ReserveInfo>, pool: Address): Promise<void> {
   const c = byAsset.get(l.collateral.asset.toLowerCase());
   const d = byAsset.get(l.debt.asset.toLowerCase());
   if (!c || !d) {
@@ -330,8 +337,8 @@ async function detail(rpc: PublicClient, l: Liquidation, oracle: Address, byAsse
   l.priceAt = "latest";
   try {
     const [acc, em, p1, p2] = await Promise.all([
-      rpc.readContract({ address: AAVE_POOL, abi: poolAbi, functionName: "getUserAccountData", args: [l.user], blockNumber }),
-      rpc.readContract({ address: AAVE_POOL, abi: poolAbi, functionName: "getUserEMode", args: [l.user], blockNumber }),
+      rpc.readContract({ address: pool, abi: poolAbi, functionName: "getUserAccountData", args: [l.user], blockNumber }),
+      rpc.readContract({ address: pool, abi: poolAbi, functionName: "getUserEMode", args: [l.user], blockNumber }),
       rpc.readContract({ address: oracle, abi: oracleAbi, functionName: "getAssetPrice", args: [c.asset], blockNumber }),
       rpc.readContract({ address: oracle, abi: oracleAbi, functionName: "getAssetPrice", args: [d.asset], blockNumber }),
     ]);
@@ -362,20 +369,21 @@ async function detail(rpc: PublicClient, l: Liquidation, oracle: Address, byAsse
 
 // ───────────────────────────── one cycle ─────────────────────────────
 
-export async function cycle(rpc: PublicClient, state: PanelState, opts: { backfill?: number; nowMs?: number } = {}): Promise<PanelFeed> {
+export async function cycle(rpc: PublicClient, state: PanelState, opts: { backfill?: number; nowMs?: number; market?: PanelMarket } = {}): Promise<PanelFeed> {
   const nowMs = opts.nowMs ?? Date.now();
+  const m = opts.market ?? PANEL_MARKETS.ethereum;
   const headBlock = await rpc.getBlock({ blockTag: "latest" });
   const head = Number(headBlock.number) - 2; // a couple of blocks back: every RPC in the list has them
   const at = new Date(Number(headBlock.timestamp) * 1000).toISOString();
 
-  const logs = await readLogs(rpc, state, head, opts.backfill ?? 50_400);
+  const logs = await readLogs(rpc, state, head, opts.backfill ?? m.backfill, m);
   const known = new Set(state.borrowers.map((a) => a.toLowerCase()));
   for (const b of logs.borrowers) if (!known.has(b.toLowerCase())) (known.add(b.toLowerCase()), state.borrowers.push(b));
 
-  const reserves = await reserveInfo(rpc);
+  const reserves = await reserveInfo(rpc, m.pool);
   const byAsset = new Map(reserves.map((r) => [r.asset.toLowerCase(), r]));
   const syms = await symbols(rpc, reserves.map((r) => r.asset));
-  const provider = await rpc.readContract({ address: AAVE_POOL, abi: poolAbi, functionName: "ADDRESSES_PROVIDER" });
+  const provider = await rpc.readContract({ address: m.pool, abi: poolAbi, functionName: "ADDRESSES_PROVIDER" });
   const oracle = await rpc.readContract({ address: provider, abi: providerAbi, functionName: "getPriceOracle" });
 
   // liquidations: recorded now, detailed (archive reads) a bounded number per cycle
@@ -401,12 +409,12 @@ export async function cycle(rpc: PublicClient, state: PanelState, opts: { backfi
   state.pending.sort((a, b) => b.block - a.block || b.logIndex - a.logIndex); // newest first
   const todo = state.pending.splice(0, DETAIL_PER_CYCLE);
   for (let i = 0; i < todo.length; i += DETAIL_PARALLEL) {
-    await Promise.all(todo.slice(i, i + DETAIL_PARALLEL).map((l) => detail(rpc, l, oracle, byAsset)));
+    await Promise.all(todo.slice(i, i + DETAIL_PARALLEL).map((l) => detail(rpc, l, oracle, byAsset, m.pool)));
   }
   state.liquidations.push(...todo);
 
   // every borrower's health; crossings since the last cycle
-  const health = await healthOfAll(rpc, state.borrowers);
+  const health = await healthOfAll(rpc, state.borrowers, m.pool);
   state.triggers.push(...crossings(state.lastHf, health, at, head));
   state.lastHf = Object.fromEntries(Object.entries(health).map(([a, p]) => [a, p.hf]));
 
@@ -415,7 +423,7 @@ export async function cycle(rpc: PublicClient, state: PanelState, opts: { backfi
     const h = health[u.toLowerCase()];
     return h && h.hf >= 1 && h.hf < NEAR.maxHf && h.debtUsd >= NEAR.minDebtUsd;
   });
-  const rows = near.length ? await scan({ users: near, rpc, reserves, maxHf: NEAR.maxHf, minDebtUsd: NEAR.minDebtUsd }) : [];
+  const rows = near.length ? await scan({ users: near, rpc, reserves, pool: m.pool, maxHf: NEAR.maxHf, minDebtUsd: NEAR.minDebtUsd }) : [];
 
   state.toBlock = head;
   state.triggers = trim(state.triggers, nowMs, KEEP.triggers);
@@ -425,9 +433,9 @@ export async function cycle(rpc: PublicClient, state: PanelState, opts: { backfi
   const positions = rows.map((p) => toPanelPosition(p, syms));
   return {
     generated: new Date(nowMs).toISOString(),
-    chain: "ethereum",
+    chain: m.chain,
     readOnly: true,
-    source: "Aave V3 Ethereum mainnet, public reads only; Stead's figures use the contract's formulas and the stewards' real strategies",
+    source: `Aave V3 ${m.name} mainnet, public reads only; Stead's figures use the contract's formulas and the stewards' real strategies`,
     block: head,
     blockTime: at,
     params: STEAD,

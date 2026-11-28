@@ -65,6 +65,11 @@ export async function loadMainnetRecords(signal: AbortSignal): Promise<Records> 
     return view<T>(method, args, signal);
   };
   const raw = snap?.raw ?? (await fetchContract(contract, gentle, async (a) => symbolOf(a)));
+  // a snapshot made before a chain's tokens were known holds an address prefix as the symbol
+  for (const m of raw.markets) {
+    if (/^0x/i.test(m.cSym)) m.cSym = symbolOf(m.collateral);
+    if (/^0x/i.test(m.dSym)) m.dSym = symbolOf(m.debt);
+  }
   const logs = new Map<string, { events: any[] }>();
   const fromFeed = (await feedRecordings()).filter((x) => x.contract === contract).map((x) => x.rescueId);
   await Promise.all(

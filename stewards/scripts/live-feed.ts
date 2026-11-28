@@ -469,9 +469,9 @@ function passToRunner(req: IncomingMessage, res: ServerResponse, path: string) {
 
 /** The mainnet panel feed's address inside the stack (stewards/scripts/mainnet-panel.ts --serve). */
 const MAINNET_PANEL = process.env.MAINNET_PANEL_URL ?? "";
-async function passMainnet(res: ServerResponse, headers: Record<string, string>) {
+async function passMainnet(res: ServerResponse, headers: Record<string, string>, path = "/mainnet.json") {
   try {
-    const r = await fetch(`${MAINNET_PANEL}/mainnet.json`, { signal: AbortSignal.timeout(10_000) });
+    const r = await fetch(`${MAINNET_PANEL}${path}`, { signal: AbortSignal.timeout(10_000) });
     res.writeHead(r.status, { ...headers, "cache-control": "public, max-age=60" }).end(await r.text());
   } catch {
     res.writeHead(502, headers).end('{"error":"mainnet panel not answering"}');
@@ -647,7 +647,8 @@ if (port) {
       return void res.writeHead(200, headers).end(JSON.stringify(s));
     }
     // the read-only mainnet panel feed sits behind this address too (GET only)
-    if (path === "/mainnet.json" && MAINNET_PANEL) return void passMainnet(res, headers);
+    // (/mainnet.json is Ethereum; /mainnet-base.json and any other chain the panel runs)
+    if (path && /^\/mainnet(-[a-z]+)?\.json$/.test(path) && MAINNET_PANEL) return void passMainnet(res, headers, path);
     // any rescue's own page: the recording when it exists, else the live follow of a running one
     const m = path?.match(/^\/rescue\/([a-z0-9._-]+)\/(\d+)\.json$/);
     if (m) {
@@ -662,7 +663,7 @@ if (port) {
     if (path === "/recordings.json") {
       const list = [...archived()].map(([k, v]: [string, any]) => {
         const [contract, id] = k.split("#");
-        return { contract, rescueId: Number(id), outcome: v.outcome ?? "", openedAtMs: v.openedAtMs ?? 0, winners: new Set((v.events ?? []).filter((e: any) => e.kind === "TOPUP_SENT").map((e: any) => e.steward)).size, events: v.events?.length ?? 0 };
+        return { contract, rescueId: Number(id), outcome: v.outcome ?? "", openedAtMs: v.openedAtMs ?? 0, winners: new Set((v.events ?? []).filter((e: any) => e.kind === "TOPUP_SENT").map((e: any) => e.steward)).size, events: v.events?.length ?? 0, chain: v.evmChain ?? "" };
       });
       return void res.writeHead(200, { ...headers, "cache-control": "public, max-age=20" }).end(JSON.stringify({ version: 1, recordings: list.sort((a, b) => b.openedAtMs - a.openedAtMs) }));
     }

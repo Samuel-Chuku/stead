@@ -115,7 +115,7 @@ services:
   mainnet-panel:
     <<: *bot
     image: stead-live:local
-    command: ["scripts/mainnet-panel.ts", "--serve", "8787", "--host", "0.0.0.0", "--every", "300", "--out", "/app/state/mainnet-panel.json", "--state", "/app/state/mainnet-panel-state.json"]
+    command: ["scripts/mainnet-panel.ts", "--chains", "ethereum,base", "--serve", "8787", "--host", "0.0.0.0", "--every", "300", "--out", "/app/state/mainnet-panel.json", "--state", "/app/state/mainnet-panel-state.json"]
     environment:
       STEAD_EVM: sepolia
     volumes:

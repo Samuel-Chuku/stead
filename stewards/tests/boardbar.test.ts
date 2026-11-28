@@ -22,7 +22,7 @@ describe("Watch menu", () => {
   ];
   it("puts real funds first, then Sepolia, each group in its own order", () => {
     const g = replayGroups(list);
-    expect(g.map((x) => x.label)).toEqual(["Mainnet (real funds)", "Sepolia"]);
+    expect(g.map((x) => x.label)).toEqual(["Ethereum mainnet · real funds", "Sepolia"]);
     expect(g[0].items.map((x) => x.id)).toEqual(["mainnet-81", "mainnet-78"]);
     expect(g[1].items.map((x) => x.id)).toEqual(["8", "10"]);
   });
@@ -134,5 +134,20 @@ describe("chain labels come from the chain registry", () => {
     expect(explorerLabel("ethereum")).toBe("Etherscan");
     expect(isEvmEvidence("near-mainnet")).toBe(false);
     expect(explorerLabel("near-mainnet")).toBe("NearBlocks");
+  });
+});
+
+describe("the Watch menu groups recordings by chain", () => {
+  it("puts each mainnet chain first under its own name, then each testnet", () => {
+    const list: Recording[] = [
+      { id: "mainnet-84", label: "Rescue 84", url: "", net: "mainnet", chain: "base" },
+      { id: "mainnet-83", label: "Rescue 83", url: "", net: "mainnet", chain: "ethereum" },
+      { id: "mainnet-82", label: "Rescue 82", url: "", net: "mainnet" }, // recorded before chains were named: Ethereum
+      { id: "multi:12", label: "Rescue 12", url: "", net: "testnet", chain: "base-sepolia" },
+      { id: "8", label: "Rescue 8", url: "", net: "testnet" },
+    ];
+    const g = replayGroups(list);
+    expect(g.map((x) => x.label)).toEqual(["Base mainnet · real funds", "Ethereum mainnet · real funds", "Base Sepolia", "Sepolia"]);
+    expect(g[1].items.map((x) => x.id)).toEqual(["mainnet-83", "mainnet-82"]);
   });
 });

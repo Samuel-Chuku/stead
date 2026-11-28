@@ -154,3 +154,35 @@ p, .st-prose { font-variant-numeric: normal; }
   .st-drawer-open .st-drawer { transform: translateX(0); }
   .st-drawer-open { overflow: hidden; }
 }
+
+/* ── Chain chips ─────────────────────────────────────────────────────────────────────────────
+   The chain a position, rescue or recording is on. An approved exception to the identity-only
+   colour rule (Samuel, 2026-11-28): each chain keeps its own colour so mixed lists read at a
+   glance. Mainnet = filled (real funds), testnet = outlined, local fork = hatched. White text on
+   every fill is at least 5.4:1. Square, like every other chip. */
+:root {
+  --st-chain-ethereum: #4C5FC4; /* Ethereum's indigo, deepened for white text (5.6:1) */
+  --st-chain-base: #0052FF;     /* Base blue (5.8:1) */
+  --st-chain-arbitrum: #213147; /* Arbitrum navy (13:1), with its light blue as the edge */
+  --st-chain-arbitrum-edge: #28A0F0;
+  --st-chain-near: var(--st-ink);
+}
+.st-chain {
+  --c: var(--st-hair);
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 18px; padding: 0 6px;
+  border: 1.5px solid var(--c); background: var(--c); color: #fff;
+  font: 600 10px/1 var(--st-font-head); letter-spacing: .07em; text-transform: uppercase;
+  white-space: nowrap; vertical-align: middle; border-radius: 0;
+}
+.st-chain svg { flex: none; }
+.st-chain--ethereum { --c: var(--st-chain-ethereum); }
+.st-chain--base { --c: var(--st-chain-base); }
+.st-chain--arbitrum { --c: var(--st-chain-arbitrum); border-color: var(--st-chain-arbitrum-edge); }
+.st-chain--near { --c: var(--st-chain-near); color: var(--st-panel); }
+.st-chain--other { color: var(--st-ink); }
+.st-chain.is-test { background: transparent; color: var(--st-ink); }
+.st-chain.is-test svg { color: var(--c); }
+.st-chain--arbitrum.is-test svg { color: var(--st-chain-arbitrum-edge); }
+.st-chain.is-fork { background: var(--st-hatch-unverified); border-color: var(--st-hair); color: var(--st-ink); }
+.st-chain-row { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }

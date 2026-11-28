@@ -10,6 +10,7 @@ import { chartRunOf, costChart, wireCostChart } from "./costchart";
 import { powerOn, rollOnView } from "../ambience/stead-ambience.js";
 import { ago } from "../time";
 import { evmName, explorerLabel, isEvmEvidence } from "../board/controls";
+import { chainChip, chainHeading } from "../chainchip";
 
 type Ev<K extends RescueEvent["kind"]> = Extract<RescueEvent, { kind: K }>;
 export type ProofKind = "readings" | "auction" | "topup" | "claim" | "payouts";
@@ -264,7 +265,7 @@ export function render(log: RescueLog, path: CostPath | null): string {
           ${kinds.filter((k) => count(k.id) > 0).map((k) => `<option value="${k.id}">${k.id === "all" ? "Every record" : k.label.charAt(0) + k.label.slice(1).toLowerCase()} (${count(k.id)})</option>`).join("")}
         </select></label>
         <label class="st-select"><span class="st-select-label">Chain</span><select data-chain-select>
-          <option value="all">Both chains</option><option value="near">NEAR</option><option value="evm">${evmName(log.evmChain)}</option>
+          <option value="all">Every chain</option><option value="near">NEAR</option><option value="evm">${evmName(log.evmChain)}</option>
         </select></label>
       </div>
       <div class="st-table-wrap">
@@ -292,7 +293,7 @@ export function render(log: RescueLog, path: CostPath | null): string {
     <section class="st-panel st-sect st-rescue-head" aria-labelledby="rescue-title">
       <div class="st-sect-head">
         <div>
-          <div class="st-label">RESCUE · POSITION ${log.positionId} · SEPOLIA MARKET ${m.id} · ${m.collateral}/${m.debt}</div>
+          <div class="st-label st-chain-row">${chainChip(log.evmChain, { label: chainHeading(log.evmChain) })}<span>RESCUE · POSITION ${log.positionId} · MARKET ${m.id} · ${m.collateral}/${m.debt}</span></div>
           <h1 class="st-rescue-title" id="rescue-title">Rescue ${num(`#${log.rescueId}`)}</h1>
           <p class="st-rescue-sub">${esc(log.borrower)} · ${esc(log.label)} · contract <span class="st-mono">${esc(log.contract)}</span></p>
         </div>
@@ -406,7 +407,7 @@ export async function mountProofs(root: HTMLElement, replays: { id: string; url:
           ${kinds.filter((k) => count(k.id) > 0).map((k) => `<option value="${k.id}">${k.id === "all" ? "Every record" : k.label.charAt(0) + k.label.slice(1).toLowerCase()} (${count(k.id)})</option>`).join("")}
         </select></label>
         <label class="st-select"><span class="st-select-label">Chain</span><select data-chain-select>
-          <option value="all">Both chains</option><option value="near">NEAR</option><option value="evm">${evm}</option>
+          <option value="all">Every chain</option><option value="near">NEAR</option><option value="evm">${main ? "Ethereum and Base" : evm}</option>
         </select></label>
       </div>
       <div class="st-table-wrap">
@@ -415,7 +416,7 @@ export async function mountProofs(root: HTMLElement, replays: { id: string; url:
           <tbody>
             ${rows
               .map(
-                (r) => `<tr data-kind="${r.kind}" data-chain="${chainOf(r.ev)}"><td>${ago(r.at)}</td><td><a class="st-textlink" href="${main ? `?replay=${r.page}#/live` : `?rescue=${r.page}#/rescues`}">#${r.log.rescueId}</a></td><td class="st-proof-step">${esc(r.step)}</td><td class="st-mono">${esc(shortId(r.ev.tx))}${r.ev.block ? ` · block ${r.ev.block.toLocaleString("en-US")}` : ""}</td><td><a class="st-textlink st-extlink" href="${r.ev.url}" target="_blank" rel="noopener" aria-label="${explorerLabel(r.ev.chain)}: ${esc(r.step)} (opens in a new tab)">${explorerLabel(r.ev.chain)}${icon("external", 14)}</a></td><td>${chip(r.ev)}</td></tr>`,
+                (r) => `<tr data-kind="${r.kind}" data-chain="${chainOf(r.ev)}"><td>${ago(r.at)}</td><td><a class="st-textlink" href="${main ? `?replay=${r.page}#/live` : `?rescue=${r.page}#/rescues`}">#${r.log.rescueId}</a> ${chainChip(r.log.evmChain)}</td><td class="st-proof-step">${esc(r.step)}</td><td class="st-mono">${esc(shortId(r.ev.tx))}${r.ev.block ? ` · block ${r.ev.block.toLocaleString("en-US")}` : ""}</td><td><a class="st-textlink st-extlink" href="${r.ev.url}" target="_blank" rel="noopener" aria-label="${explorerLabel(r.ev.chain)}: ${esc(r.step)} (opens in a new tab)">${explorerLabel(r.ev.chain)}${icon("external", 14)}</a></td><td>${chip(r.ev)}</td></tr>`,
               )
               .join("")}
             <tr class="st-proof-empty" data-proof-empty hidden><td colspan="6">No record of this kind on this chain.</td></tr>

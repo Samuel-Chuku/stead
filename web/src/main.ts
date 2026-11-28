@@ -43,7 +43,7 @@ function feedReplay(r: string | null): Recording | null {
   m = r ? /^(sepolia-demo|steadfi|multi):(\d+)$/.exec(r) : null;
   if (m) {
     const contract = m[1] === "steadfi" ? "steadfi.testnet" : `${m[1]}.steadfi.testnet`;
-    return { id: r!, label: `Rescue ${m[2]}${m[1] === "sepolia-demo" ? "" : ` · ${contract}`}`, url: `${liveFeedUrl()}/rescue/${contract}/${m[2]}.json`, net: "testnet" };
+    return { id: r!, label: `Rescue ${m[2]}${m[1] === "sepolia-demo" ? "" : ` · ${contract}`}`, url: `${liveFeedUrl()}/rescue/${contract}/${m[2]}.json`, net: "testnet", chain: m[1] === "multi" ? "base-sepolia" : "sepolia" };
   }
   return null;
 }
@@ -59,7 +59,7 @@ const replayId = () => {
 const replaysReady = feedRecordings().then((list) => {
   for (const x of list.filter((y) => y.contract === MAINNET_CONTRACT)) {
     const id = `mainnet-${x.rescueId}`;
-    const entry: Recording = { id, label: `Rescue ${x.rescueId} · ${x.winners > 1 ? "pooled, " : ""}${x.outcome}`, url: `${liveFeedUrl()}/rescue/${MAINNET_CONTRACT}/${x.rescueId}.json`, net: "mainnet" };
+    const entry: Recording = { id, label: `Rescue ${x.rescueId} · ${x.winners > 1 ? "pooled, " : ""}${x.outcome}`, url: `${liveFeedUrl()}/rescue/${MAINNET_CONTRACT}/${x.rescueId}.json`, net: "mainnet", ...(x.chain ? { chain: x.chain } : {}) };
     const i = REPLAYS.findIndex((y) => y.id === id);
     if (i >= 0) REPLAYS[i] = entry;
     else REPLAYS.push(entry);

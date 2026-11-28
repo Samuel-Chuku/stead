@@ -1,29 +1,37 @@
-// npx tsx scripts/mainnet-panel.ts [--once] [--every 300] [--out file] [--state file] [--backfill 50400] [--serve 8787] [--host 127.0.0.1]
+// npx tsx scripts/mainnet-panel.ts [--chains ethereum,base] [--once] [--every 300] [--out file] [--state file] [--backfill N] [--serve 8787] [--host 127.0.0.1]
 //
 // READ-ONLY feed for the front end's mainnet panel (see src/panel.ts). Runs a cycle every
 // `--every` seconds, writes the feed JSON (atomically) and keeps its own state (known borrowers,
 // last health factors, history) so coverage grows over time and survives a restart.
 // `--serve` also serves the latest feed at GET /mainnet.json (CORS open, read-only).
-// RPCs: MAINNET_RPC_URL and MAINNET_RPC_FALLBACK from .env (comma lists), then public ones.
+// One feed per chain, each with its own state; Ethereum keeps the given file names, other chains add
+// their name (mainnet-panel-base.json) and are served at /mainnet-<chain>.json.
+// RPCs: Ethereum MAINNET_RPC_URL and MAINNET_RPC_FALLBACK, Base BASE_RPC_URL (comma lists), then public ones.
 // No URL is ever printed.
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { env, hasEnv, REPO } from "../src/config.js";
-import { cycle, emptyState, panelClient, scrub, type PanelFeed, type PanelState } from "../src/panel.js";
+import { cycle, emptyState, panelClient, scrub, PANEL_MARKETS, type PanelFeed, type PanelMarket, type PanelState } from "../src/panel.js";
 
 const arg = (name: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
 const once = process.argv.includes("--once");
 const everyS = Number(arg("--every") ?? 300);
-const out = resolve(arg("--out") ?? join(REPO, "fork", "state", "mainnet-panel.json"));
-const statePath = resolve(arg("--state") ?? join(REPO, "fork", "state", "mainnet-panel-state.json"));
-const backfill = Number(arg("--backfill") ?? 50_400); // ~7 days of blocks
+const outBase = resolve(arg("--out") ?? join(REPO, "fork", "state", "mainnet-panel.json"));
+const stateBase = resolve(arg("--state") ?? join(REPO, "fork", "state", "mainnet-panel-state.json"));
+const backfillArg = arg("--backfill");
 const port = arg("--serve");
 const host = arg("--host") ?? "127.0.0.1";
+const chains = (arg("--chains") ?? "ethereum").split(",").map((c) => c.trim()) as PanelMarket["chain"][];
+for (const c of chains) if (!PANEL_MARKETS[c]) throw new Error(`unknown chain ${c} (known: ${Object.keys(PANEL_MARKETS).join(", ")})`);
 
 const list = (...names: string[]) => names.flatMap((n) => (hasEnv(n) ? env(n).split(",") : [])).map((u) => u.trim()).filter(Boolean);
-const urls = [...new Set([...list("MAINNET_RPC_URL", "MAINNET_RPC_FALLBACK"), "https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"])];
-const rpc = panelClient(urls);
+const RPCS: Record<PanelMarket["chain"], string[]> = {
+  ethereum: [...new Set([...list("MAINNET_RPC_URL", "MAINNET_RPC_FALLBACK"), "https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"])],
+  base: [...new Set([...list("BASE_RPC_URL"), "https://base-rpc.publicnode.com", "https://mainnet.base.org"])],
+};
+/** Ethereum keeps the given path; another chain adds its name before the extension. */
+const named = (path: string, c: PanelMarket["chain"]) => (c === "ethereum" ? path : path.replace(/(\.json)?$/, `-${c}.json`));
 
 function save(path: string, data: unknown) {
   mkdirSync(dirname(path), { recursive: true });
@@ -31,54 +39,70 @@ function save(path: string, data: unknown) {
   renameSync(`${path}.tmp`, path);
 }
 
-let state: PanelState = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : emptyState();
-let latest: PanelFeed | undefined = existsSync(out) ? JSON.parse(readFileSync(out, "utf8")) : undefined;
-let lastError: string | undefined;
+type Feed = { market: PanelMarket; rpc: ReturnType<typeof panelClient>; out: string; statePath: string; state: PanelState; latest?: PanelFeed; lastError?: string; busy: boolean };
+const feeds: Feed[] = chains.map((c) => {
+  const out = named(outBase, c);
+  const statePath = named(stateBase, c);
+  return {
+    market: PANEL_MARKETS[c],
+    rpc: panelClient(RPCS[c], c),
+    out,
+    statePath,
+    state: existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : emptyState(),
+    latest: existsSync(out) ? JSON.parse(readFileSync(out, "utf8")) : undefined,
+    busy: false,
+  };
+});
 const usd = (x: number) => `$${Math.round(x).toLocaleString("en-US")}`;
 
-let busy = false;
-async function runOnce() {
-  if (busy) return; // a slow cycle (the first backfill) never overlaps the next
-  busy = true;
+async function runOnce(f: Feed) {
+  if (f.busy) return; // a slow cycle (the first backfill) never overlaps the next
+  f.busy = true;
   const t0 = Date.now();
   // work on a copy: a failed cycle leaves the saved state as it was
-  const next: PanelState = JSON.parse(JSON.stringify(state));
+  const next: PanelState = JSON.parse(JSON.stringify(f.state));
   try {
-    const feed = await cycle(rpc, next, { backfill });
-    state = next;
-    latest = feed;
-    lastError = undefined;
-    save(statePath, state);
-    save(out, feed);
+    const feed = await cycle(f.rpc, next, { market: f.market, ...(backfillArg ? { backfill: Number(backfillArg) } : {}) });
+    f.state = next;
+    f.latest = feed;
+    f.lastError = undefined;
+    save(f.statePath, f.state);
+    save(f.out, feed);
     const s = feed.summary;
     console.log(
-      `${feed.generated} block ${feed.block} · ${feed.coverage.borrowers} borrowers tracked · ${s.nearTrigger} near the trigger (${s.belowTrigger} below) · ` +
+      `${feed.generated} ${f.market.name} block ${feed.block} · ${feed.coverage.borrowers} borrowers tracked · ${s.nearTrigger} near the trigger (${s.belowTrigger} below) · ` +
         `24 h: ${s.triggers24h} crossed 1.15, ${s.liquidations24h} Aave liquidations, bonus paid ${usd(s.bonusPaid24hUsd)}` +
         (s.compared24h ? `, Stead would have charged ${usd(s.steadPremium24hUsd)} on ${s.compared24h} of them` : "") +
         ` · ${((Date.now() - t0) / 1000).toFixed(0)} s`,
     );
   } catch (e) {
-    lastError = scrub(e);
-    console.error(`${new Date().toISOString()} cycle failed (state kept, retry next cycle): ${lastError}`);
+    f.lastError = scrub(e);
+    console.error(`${new Date().toISOString()} ${f.market.name} cycle failed (state kept, retry next cycle): ${f.lastError}`);
   } finally {
-    busy = false;
+    f.busy = false;
   }
 }
+const runAll = async () => {
+  for (const f of feeds) await runOnce(f); // one chain at a time: the public RPCs are shared
+};
 
-console.log(`READ-ONLY · Aave V3 Ethereum mainnet · ${urls.length} RPCs · feed ${out}${port ? ` · serving http://${host}:${port}/mainnet.json` : ""}`);
+console.log(`READ-ONLY · Aave V3 mainnet · ${feeds.map((f) => `${f.market.name} (${RPCS[f.market.chain].length} RPCs, feed ${f.out})`).join(" · ")}${port ? ` · serving http://${host}:${port}/mainnet.json` : ""}`);
 if (port) {
   createServer((req, res) => {
     const headers = { "access-control-allow-origin": "*", "content-type": "application/json", "cache-control": "public, max-age=60" };
     if (req.method !== "GET") return void res.writeHead(405, headers).end('{"error":"read-only"}');
-    if (req.url?.split("?")[0] === "/mainnet.json") {
-      if (!latest) return void res.writeHead(503, headers).end('{"error":"first cycle still running"}');
-      return void res.writeHead(200, headers).end(JSON.stringify(latest));
+    // /mainnet.json is Ethereum (as before); /mainnet-<chain>.json any other chain this process runs
+    const m = req.url?.split("?")[0].match(/^\/mainnet(?:-([a-z]+))?\.json$/);
+    const f = m ? feeds.find((x) => x.market.chain === (m[1] ?? "ethereum")) : undefined;
+    if (f) {
+      if (!f.latest) return void res.writeHead(503, headers).end('{"error":"first cycle still running"}');
+      return void res.writeHead(200, headers).end(JSON.stringify(f.latest));
     }
-    if (req.url === "/health") return void res.writeHead(200, headers).end(JSON.stringify({ ok: !lastError, generated: latest?.generated, block: latest?.block, lastError }));
+    if (req.url === "/health") return void res.writeHead(200, headers).end(JSON.stringify(Object.fromEntries(feeds.map((x) => [x.market.chain, { ok: !x.lastError, generated: x.latest?.generated, block: x.latest?.block, lastError: x.lastError }]))));
     res.writeHead(404, headers).end('{"error":"not found"}');
   }).listen(Number(port), host);
 }
 
-await runOnce();
-if (once) process.exit(lastError ? 1 : 0);
-setInterval(runOnce, everyS * 1000);
+await runAll();
+if (once) process.exit(feeds.some((f) => f.lastError) ? 1 : 0);
+setInterval(runAll, everyS * 1000);

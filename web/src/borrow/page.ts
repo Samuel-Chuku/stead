@@ -1,6 +1,7 @@
 // "Borrow from NEAR": an Aave position on Base (or Ethereum) run from a NEAR wallet alone. Every EVM
 // transaction is either built and signed by the Stead contract's rules through MPC (the position) or
 // signed by MPC as the user's own NEAR account (their home address). No EVM wallet, no EVM key.
+import { chainChip } from "../chainchip";
 import { formatEther, formatUnits, parseEther, parseUnits, type Address, type Hex } from "viem";
 import { chainById, chainByKey, TOKENS, type ChainKey } from "../../../stewards/src/chains";
 import { tokenMark } from "../own/tokenmarks";
@@ -13,6 +14,9 @@ import { BORROW_NET, borrowForHf, buybackSend, gasReserveWei, homeTx, payloadOf,
 import { accountData, broadcast, callResult, evm, homeFees, homeOf, mpcSign, nativeBalance, steadView, tokenBalance } from "./net";
 import { openFund } from "./fund";
 import { openHomeWallet } from "./homewallet";
+
+/** The chains each network's contract has markets on, in the order shown. */
+const LIVE_CHAINS: Record<Net, string[]> = { mainnet: ["ethereum", "base"], testnet: ["base-sepolia"] };
 
 export type Market = { id: number; chain_id: number; pool: Address; collateral: Address; debt: Address; collateral_decimals: number; debt_decimals: number; lt_bps: number; gas_limit_cap: string; max_fee_cap: string };
 export type MarketExt = { gateway: Address | null; a_collateral: Address | null; l1_fee_cap: string };
@@ -224,8 +228,9 @@ export function mountBorrow(root: HTMLElement): () => void {
 
   root.innerHTML = `<section class="st-panel st-page st-bw">
     <div class="st-label">BORROW FROM NEAR</div>
-    <h1 class="st-bw-h1">An Aave position on Base, run from your NEAR wallet</h1>
-    <p class="st-bw-lede">No EVM wallet, no EVM key. NEAR's MPC network signs for the position by the contract's rules, and for your home address when you approve it.</p>
+    <h1 class="st-bw-h1">Aave on any chain, run from your NEAR wallet</h1>
+    <p class="st-bw-lede">One NEAR account opens and runs an Aave position on every chain Stead supports. No EVM wallet, no EVM key: NEAR's MPC network signs for the position by the contract's rules, and for your home address when you approve it.</p>
+    <p class="st-bw-chainsline" data-chainsline></p>
     <div class="st-bw-bar">
       <div class="st-seg" role="group" aria-label="Network"><button data-net="testnet">TESTNET</button><button data-net="mainnet">MAINNET</button></div>
       <span class="st-bw-netnote" data-netnote></span>
@@ -237,7 +242,9 @@ export function mountBorrow(root: HTMLElement): () => void {
 
   function paintNet() {
     for (const b of root.querySelectorAll<HTMLButtonElement>("[data-net]")) b.setAttribute("aria-pressed", String(b.dataset.net === net));
-    root.querySelector<HTMLElement>("[data-netnote]")!.textContent = net === "mainnet" ? "Real funds · capped at $150 per position · unaudited" : "Base Sepolia test funds";
+    root.querySelector<HTMLElement>("[data-netnote]")!.textContent = net === "mainnet" ? "Real funds · capped at $150 per position · unaudited" : "Test funds";
+    // the chains this network's contract runs, then the next one planned
+    root.querySelector<HTMLElement>("[data-chainsline]")!.innerHTML = `<span class="st-label">LIVE ON</span>${LIVE_CHAINS[net].map((k) => chainChip(k)).join("")}<span class="st-bw-next">Arbitrum next</span>`;
   }
   for (const b of root.querySelectorAll<HTMLButtonElement>("[data-net]"))
     b.onclick = () => {
@@ -279,7 +286,7 @@ export function mountBorrow(root: HTMLElement): () => void {
         <div class="st-label">CHAIN</div>
         ${markets ? `<div class="st-bw-chains">${markets.map((m) => {
           const ch = chainById(m.chain_id);
-          return `<button class="st-bw-chain${m.id === marketId ? " is-on" : ""}" data-market="${m.id}" aria-pressed="${m.id === marketId}">${icon((ch?.icon ?? "ethereum") as IconName, 16)}<span>${esc(ch?.name ?? `chain ${m.chain_id}`)}</span></button>`;
+          return `<button class="st-bw-chain st-bw-chain--${ch?.key === "base" || ch?.key === "base-sepolia" ? "base" : ch?.key === "arbitrum" ? "arbitrum" : "ethereum"}${m.id === marketId ? " is-on" : ""}" data-market="${m.id}" aria-pressed="${m.id === marketId}">${icon((ch?.icon ?? "ethereum") as IconName, 16)}<span>${esc(ch?.name ?? `chain ${m.chain_id}`)}</span></button>`;
         }).join("")}</div>` : `<p class="st-bw-quiet">Reading markets…</p>`}
         <div class="st-label">YOUR AAVE POSITIONS</div>
         ${positions === null ? `<p class="st-bw-quiet">Reading positions…</p>` : mine.length ? `<ul class="st-bw-plist">${mine.map((p) => `<li><button data-pos="${p.id}" aria-pressed="${p.id === selected}"><span class="st-bw-aave">AAVE</span> #${p.id} <span class="st-mono">${short(p.evm_address)}</span></button></li>`).join("")}</ul>` : `<p class="st-bw-quiet">None on this chain yet.</p>`}

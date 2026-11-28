@@ -6,17 +6,18 @@ import { poolMarkup, updatePool } from "./pool";
 import { closingMarkup, txLink, updateClosing } from "./closing";
 import { crown } from "../crown";
 import { powerOn } from "../ambience/stead-ambience.js";
-import { clockDigits, evmName, isMainnetChain, marketChip, replayGroups } from "./controls";
+import { clockDigits, evmName, isMainnetChain, replayGroups } from "./controls";
+import { chainChip, chainHeading } from "../chainchip";
 
 /** The recordings as one compact native menu, real funds first (keyboard and screen readers for free). */
 function watchMenu(list: ReplayChoice[], current: string | undefined, mode: BoardMode) {
   const opt = (r: ReplayChoice) => `<option value="${esc(r.id)}"${r.id === current ? " selected" : ""}>${esc(r.label)}</option>`;
   const groups = replayGroups(list);
-  const body = groups.length > 1 ? groups.map((g) => `<optgroup label="${esc(g.label)}">${g.items.map(opt).join("")}</optgroup>`).join("") : list.map(opt).join("");
+  const body = groups.map((g) => `<optgroup label="${esc(g.label)}">${g.items.map(opt).join("")}</optgroup>`).join("");
   return `<label class="st-select st-watch"><span class="st-select-label">${mode === "replay" ? "WATCH" : "RESCUE"}</span><select data-pick-menu aria-label="${mode === "replay" ? "Recorded rescue to watch" : "Open rescue to follow"}">${body}</select></label>`;
 }
 
-export type ReplayChoice = { id: string; label: string; net?: "mainnet" | "testnet" };
+export type ReplayChoice = { id: string; label: string; net?: "mainnet" | "testnet"; chain?: string };
 
 const LAMPS: { id: LampId; cls: string }[] = [
   { id: "TRIGGER", cls: "exposure" },
@@ -61,7 +62,7 @@ export function mountBoard(root: HTMLElement, log: RescueLog, controls: BoardCon
     <header class="st-annunciator" aria-label="Status" data-panel>
       <div class="st-lamps" role="list" aria-label="Phase">${LAMPS.map((l) => `<div class="st-lamp-cell" data-lamp="${l.id}" data-tone="${l.cls}" role="listitem" title="${l.id}"><span class="st-dot" aria-hidden="true"></span>${l.id}</div>`).join("")}</div>
       <div class="st-annunciator-right">
-        <span class="st-chip-market${log.evmChain === "ethereum" ? " st-chip-market--real" : ""}">${esc(marketChip(log))}</span>
+        <span class="st-chip-market-row">${log.evmChain === "fork" ? chainChip("fork") : chainChip(log.evmChain, { label: chainHeading(log.evmChain) })}<span class="st-chip-market">${esc(`${log.market.collateral}/${log.market.debt}`)}</span></span>
         ${modeSwitch(mode)}
         ${controls.replays && controls.replays.length > 1 ? watchMenu(controls.replays, controls.current, mode) : ""}
         ${mode === "replay" ? `<button type="button" class="st-push st-push--small st-cut" data-toggle><span class="st-lamp" aria-hidden="true"></span><span data-toggle-label>PLAY</span></button>` : ""}

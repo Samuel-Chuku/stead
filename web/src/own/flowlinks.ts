@@ -33,7 +33,7 @@ export type Recording = { contract: string; rescueId: number; openedAtMs?: numbe
 /** The live feed, where every finished rescue is recorded from the chains (no site rebuild). */
 export const feedBase = (): string | null =>
   typeof location === "undefined" ? null : ((import.meta as any).env?.VITE_LIVE_FEED ?? (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? "http://127.0.0.1:8788" : "https://live.usestead.xyz"));
-export type RecordingEntry = { contract: string; rescueId: number; outcome: string; openedAtMs: number; winners: number };
+export type RecordingEntry = { contract: string; rescueId: number; outcome: string; openedAtMs: number; winners: number; chain?: string };
 let indexAt = 0;
 let indexP: Promise<RecordingEntry[]> | null = null;
 /** Every recording the feed holds (re-read after a minute); empty when the feed can't be reached. */

@@ -191,3 +191,12 @@ button.st-bw-hbalrow:hover { outline: 2px solid var(--st-ink); outline-offset: -
 @media (max-width: 620px) { .st-bw-hist .st-bw-histlist li { grid-template-columns: 1fr auto; grid-template-areas: "time link" "text text"; } }
 
 .st-bw-fundhead, .st-bw-draghead { cursor: move; touch-action: none; user-select: none; }
+
+/* the chains line under the lede, and the chain picker in each chain's own colour when chosen */
+.st-bw-chainsline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 0; }
+.st-bw-chainsline .st-label { margin-right: 2px; }
+.st-bw-chainsline .st-chain { height: 22px; padding: 0 8px; font-size: 11px; }
+.st-bw-next { font: 500 12px var(--st-font-body); color: var(--st-ink); opacity: .75; margin-left: 4px; }
+.st-bw-chain--ethereum.is-on { background: var(--st-chain-ethereum); border-color: var(--st-chain-ethereum); color: #fff; }
+.st-bw-chain--base.is-on { background: var(--st-chain-base); border-color: var(--st-chain-base); color: #fff; }
+.st-bw-chain--arbitrum.is-on { background: var(--st-chain-arbitrum); border-color: var(--st-chain-arbitrum-edge); color: #fff; }

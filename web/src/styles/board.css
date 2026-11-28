@@ -329,7 +329,7 @@
   .st-lamps { flex-wrap: nowrap; overflow-x: auto; gap: 5px; scrollbar-width: none; }
   .st-lamp-cell { padding: 4px 7px; font-size: 11px; gap: 5px; white-space: nowrap; flex: none; }
   .st-lamp-cell .st-dot { width: 7px; height: 7px; }
-  .st-chip-market:not(.st-chip-market--real) { display: none; }
+  .st-chip-market { display: none; }
   .st-annunciator-right { justify-content: space-between; }
   .st-annunciator .st-push--small { min-height: 36px; padding: 0 12px; font-size: 13px; }
   .st-seg--mode button { min-height: 36px; padding: 4px 8px; }
@@ -623,3 +623,7 @@
 .st-runlog-origin .st-runlog-label { font-weight: 600; }
 @media (max-width: 640px) { .st-demo-track-figs { grid-template-columns: 1fr 1fr; } .st-demo-track-figs > div:first-child { grid-column: 1 / -1; } }
 .st-demo-track-word { font-family: var(--st-font-head); font-size: 18px; font-weight: 700; }
+
+/* the chain chip and the pair, side by side in the annunciator */
+.st-chip-market-row { display: inline-flex; align-items: center; gap: 6px; }
+.st-chip-market-row .st-chain { height: 22px; padding: 0 8px; font-size: 11px; }

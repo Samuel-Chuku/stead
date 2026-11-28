@@ -3,6 +3,7 @@
 // snapshot shipped with the site, and the page says which it shows and when it was read.
 // Calm by design: each item is one line with a few essentials and opens for the rest; ten items a
 // page; one dropdown for the chain.
+import { chainChip } from "../chainchip";
 import type { ClaimRow, PositionRow, Records, RescueRow, StewardRow } from "../../../stewards/src/records";
 import type { StewardId } from "../../../stewards/src/rescuelog";
 import { CODE, fmtAmt, RISK, RISK_WORD, STEWARD_ORDER } from "../board/model";
@@ -93,20 +94,28 @@ export function head(label: string, title: string, sub: string, live: boolean, g
       <p class="st-list-src">${live ? `<span class="st-live-dot" aria-hidden="true"></span>Read from the contracts ${ago(Date.parse(generated))}` : `Snapshot of the contracts from ${ago(Date.parse(generated))}`}</p>
     </header>`;
 }
-const chainSelect = (c: Record<"real" | "fork" | "all", number>) =>
-  c.fork
-    ? `<label class="st-select"><span class="st-select-label">Chain</span><select data-chain-select>
-        <option value="real">Sepolia (${c.real})</option><option value="fork">Local fork, unverified (${c.fork})</option><option value="all">All (${c.all})</option>
-      </select></label>`
-    : "";
-const counts = (rows: { chain: string }[]) => ({ real: byChain(rows, "real").length, fork: byChain(rows, "fork").length, all: rows.length });
+/** A chain's value in the filter and on its rows ("base", "base-sepolia", "local-fork"). */
+const chainSlug = (name: string) => name.toLowerCase().replace(/\s+/g, "-");
+/** The chain filter: every chain the rows are on, real chains first; shown when there is a choice. */
+const chainSelect = (rows: { chain: string }[]) => {
+  const names = [...new Set(rows.map((r) => r.chain))];
+  if (names.length < 2) return "";
+  const n = (name: string) => rows.filter((r) => r.chain === name).length;
+  const real = names.filter((x) => x !== "local fork").sort((a, b) => n(b) - n(a));
+  const fork = names.includes("local fork");
+  return `<label class="st-select"><span class="st-select-label">Chain</span><select data-chain-select>
+        <option value="real">${fork ? "Every real chain" : "Every chain"} (${rows.length - (fork ? n("local fork") : 0)})</option>
+        ${real.map((x) => `<option value="${chainSlug(x)}">${x} (${n(x)})</option>`).join("")}
+        ${fork ? `<option value="local-fork">Local fork, unverified (${n("local fork")})</option><option value="all">All (${rows.length})</option>` : ""}
+      </select></label>`;
+};
 /** One item: a summary line of cells that opens to a details list. */
 /** `group` is what the page's dropdown filters on ("real" / "fork" by default, from the chain). */
 /** `href`: clicking the row opens this page (the caret still opens the details). */
 /** `extra`: more inside the opened item, after its details (a position's protections). */
 export type Item = { chain: string; group?: string; cells: string[]; details: [string, string][]; href?: string; extra?: string };
 const itemHtml = (it: Item) => `
-    <li data-chain="${it.group ?? (it.chain === "local fork" ? "fork" : "real")}"${it.href ? ` data-href="${it.href}"` : ""}><details class="st-item">
+    <li data-chain="${it.group ?? chainSlug(it.chain)}"${it.href ? ` data-href="${it.href}"` : ""}><details class="st-item">
       <summary>${it.cells.map((c) => `<span class="st-item-cell">${c}</span>`).join("")}<span class="st-item-caret" aria-hidden="true"></span></summary>
       <dl class="st-item-details">${it.details.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>${it.extra ?? ""}
     </details></li>`;
@@ -126,13 +135,13 @@ const markOf = (p: PositionRow) => (p.chain === "local fork" ? "reported, local 
 const positionItem = (p: PositionRow, rescues: RescueRow[]): Item => ({
   chain: p.chain,
   extra: protectionsHtml(rescues, p),
-  cells: [`<span class="st-num">#${p.id}</span><span class="st-item-sub">${chainTag(p.chain)}</span>`, `<span class="st-item-main">${esc(p.pair)}</span><span class="st-item-sub">${esc(p.owner)}</span>`, hfShort(p), state(p.status)],
+  cells: [`<span class="st-num">#${p.id}</span><span class="st-item-chain">${chainTag(p.chain)}</span>`, `<span class="st-item-main">${esc(p.pair)}</span><span class="st-item-sub">${esc(p.owner)}</span>`, hfShort(p), state(p.status)],
   details: [
     ["Health factor", p.hf === null ? (p.status === "no reading" ? "no reading yet" : "no debt at the last reading") : `${p.hf.toFixed(4)}, ${markOf(p)}`],
     ["Last reading", p.hfBlock ? `block ${p.hfBlock.toLocaleString("en-US")}${p.hfAtMs ? `, ${ago(p.hfAtMs)}` : ""}` : "—"],
     ["Collateral", usd(p.collateralUsd)],
     ["Debt", usd(p.debtUsd)],
-    ["Chain", esc(p.chain)],
+    ["Chain", chainTag(p.chain)],
     ["Contract", contractCell(p.contract)],
     ...(p.openRescues.length ? ([["Open rescue", p.openRescues.map((r) => `#${r}`).join(", ") + ` · <a class="st-textlink" href="#/live">Watch live</a>`]] as [string, string][]) : []),
   ],
@@ -140,7 +149,7 @@ const positionItem = (p: PositionRow, rescues: RescueRow[]): Item => ({
 function positionsPage(rec: Records, live: boolean) {
   return `<section class="st-panel st-sect st-list" data-list>
     ${head("POSITIONS", "Protected positions", "Every position registered with a Stead contract and its last health reading. An auction opens when a proven reading falls below 1.15.", live, rec.generated)}
-    <div class="st-list-tools">${chainSelect(counts(rec.positions))}</div>
+    <div class="st-list-tools">${chainSelect(rec.positions)}</div>
     ${list("st-items--positions", ["POSITION", "MARKET", "HEALTH", "STATUS"], rec.positions.map((p) => positionItem(p, rec.rescues)), "No position on this chain.")}
   </section>${posFlowDialogHtml()}`;
 }
@@ -159,10 +168,7 @@ export const pageHref = (contract: string, id: number) =>
 /** A mainnet contract links to NearBlocks; testnet ones stay plain. */
 const contractCell = (c: string) => (c.endsWith(".near") ? ext(`https://nearblocks.io/address/${c}`, `<span class="st-mono">${esc(c)}</span>`) : `<span class="st-mono">${esc(c)}</span>`);
 /** A record's chain, with its mark: "Base", "Ethereum", "Sepolia"… (the local fork has no mark). */
-const chainTag = (name: string) => {
-  const c = CHAINS.find((x) => x.name === name);
-  return `<span class="st-chaintag">${c && c.key !== "fork" ? icon(c.icon as IconName, 12) : ""}${esc(name)}</span>`;
-};
+const chainTag = (name: string) => chainChip(name);
 /** The explorer a link goes to, named from its host (chains.ts), e.g. "Basescan". */
 const explorerOf = (url: string | undefined) => {
   try {
@@ -181,7 +187,7 @@ function rescueItem(r: RescueRow, recorded: Recorded[]): Item {
     chain: r.chain,
     href: page ?? undefined,
     cells: [
-      `<span class="st-num">#${r.id}</span><span class="st-item-sub">${ago(r.openedAtMs)} · ${chainTag(r.chain)}</span>`,
+      `<span class="st-num">#${r.id}</span><span class="st-item-sub">${ago(r.openedAtMs)}</span><span class="st-item-chain">${chainTag(r.chain)}</span>`,
       `<span class="st-item-main">${amt(r.topUp)} ${esc(r.asset)}</span><span class="st-item-sub">${usd(r.topUpUsd)}</span>`,
       winnersShort(r.winners, range),
       state(r.state),
@@ -202,7 +208,7 @@ function rescueItem(r: RescueRow, recorded: Recorded[]): Item {
 function rescuesPage(rec: Records, live: boolean, recorded: Recorded[]) {
   return `<section class="st-panel st-sect st-list" data-list>
     ${head("RESCUES", "Every rescue", "Each auction a Stead contract opened, newest first. Open one for its winners, premiums and links; recorded rescues have their own page.", live, rec.generated)}
-    <div class="st-list-tools">${chainSelect(counts(rec.rescues))}</div>
+    <div class="st-list-tools">${chainSelect(rec.rescues)}</div>
     ${list("st-items--rescues", ["RESCUE", "TOP-UP", "WINNERS", "STATE"], rec.rescues.map((r) => rescueItem(r, recorded)), "No rescue on this chain.")}
   </section>`;
 }
@@ -218,7 +224,7 @@ function claimsPage(rec: Records, live: boolean) {
     return {
       chain: chainOf(c),
       cells: [
-        `<span class="st-item-main st-mono">${esc(c.token)}</span><span class="st-item-sub">rescue #${c.rescueId}${openedOf(c) ? ` · ${ago(openedOf(c)!)}` : ""}</span>`,
+        `<span class="st-item-main st-mono">${esc(c.token)}</span><span class="st-item-sub">rescue #${c.rescueId}${openedOf(c) ? ` · ${ago(openedOf(c)!)}` : ""}</span><span class="st-item-chain">${chainTag(chainOf(c))}</span>`,
         `<span class="st-item-who">${tile(c.owner)}${esc(c.owner)}</span>`,
         `<span class="st-item-main">${amt(c.owed)} ${esc(c.asset)}</span><span class="st-item-sub">${c.bps} bps</span>`,
         state(st),
@@ -238,7 +244,7 @@ function claimsPage(rec: Records, live: boolean) {
   });
   return `<section class="st-panel st-sect st-list" data-list>
     ${head("CLAIMS", "Claims", "Each winning steward gets a claim (NEP-171), owed in units of the asset it supplied. The borrower buys it back within the window, or it settles at the oracle price.", live, rec.generated)}
-    <div class="st-list-tools">${chainSelect(counts(items))}</div>
+    <div class="st-list-tools">${chainSelect(items)}</div>
     ${list("st-items--claims", ["CLAIM", "HOLDER", "OWED", "STATUS"], items, "No claim on this chain.")}
   </section>`;
 }
@@ -326,7 +332,7 @@ export function wire(root: HTMLElement, signal: AbortSignal) {
     let page = 0;
     const draw = () => {
       const chain = select?.value ?? "all";
-      const match = items.filter((li) => chain === "all" || li.dataset.chain === chain);
+      const match = items.filter((li) => chain === "all" || (chain === "real" ? li.dataset.chain !== "local-fork" : li.dataset.chain === chain));
       const size = pageSize();
       const p = pager ? pageOf(match, page, size) : { rows: match, page: 0, pages: 1 };
       page = p.page;

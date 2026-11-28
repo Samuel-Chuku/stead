@@ -1,6 +1,7 @@
 // The list pages' data (positions, rescues, claims, stewards), built from the contracts' own
 // records: get_position, get_rescues, get_claim, get_roles, get_market. Read-only. `buildRecords`
 // is pure (tested offline); `fetchRecords` reads the views through any view function.
+import { knownSymbol } from "./chains.js";
 import { chainName } from "./chains.js";
 import type { Claim, Position, Rescue } from "./types.js";
 
@@ -205,7 +206,8 @@ export async function fetchContract(contract: string, view: <T>(contract: string
   for (const id of new Set(positions.map((p) => p.market_id))) {
     const m = await view<{ chain_id: number; collateral: string; debt: string; collateral_decimals: number; debt_decimals: number } | null>(contract, "get_market", { market_id: id });
     if (!m) continue;
-    const sym = async (a: string) => symbol(a).catch(() => a.slice(0, 8));
+    // a token the chain registry knows is named from it (an explorer of another chain can't name it)
+    const sym = async (a: string) => knownSymbol(a) ?? symbol(a).catch(() => a.slice(0, 8));
     markets.push({ id, chainId: m.chain_id, collateral: m.collateral, debt: m.debt, cDec: m.collateral_decimals, dDec: m.debt_decimals, cSym: await sym(m.collateral), dSym: await sym(m.debt) }); // the local fork copies Sepolia: same token addresses
   }
   const roles = await view<[string, string[], string[], boolean]>(contract, "get_roles", {});

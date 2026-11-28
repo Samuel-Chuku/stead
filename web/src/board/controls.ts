@@ -2,17 +2,24 @@
 // the one network/market chip for the recording on screen. Pure (tested in stewards/tests).
 import type { RescueLog } from "../../../stewards/src/rescuelog";
 import { chainByKey } from "../../../stewards/src/chains";
+import { chainHeading, chainOf } from "../chainchip";
 
-/** A recording the board can replay. `net` decides its group in the Watch menu. */
-export type Recording = { id: string; label: string; url: string; net: "mainnet" | "testnet" };
+/** A recording the board can replay. `chain` (the EVM chain it ran on) decides its group in the Watch menu. */
+export type Recording = { id: string; label: string; url: string; net: "mainnet" | "testnet"; chain?: string };
 
-/** Watch menu groups, real funds first; empty groups are dropped, each group keeps its order. */
-export const GROUPS: { net: Recording["net"]; label: string }[] = [
-  { net: "mainnet", label: "Mainnet (real funds)" },
-  { net: "testnet", label: "Sepolia" },
-];
-export function replayGroups<T extends { net?: Recording["net"] }>(list: T[]): { label: string; items: T[] }[] {
-  return GROUPS.map((g) => ({ label: g.label, items: list.filter((r) => (r.net ?? "testnet") === g.net) })).filter((g) => g.items.length > 0);
+/** A recording's chain: its own, else what its network meant before recordings named one
+ *  (mainnet: Ethereum, testnet: Sepolia). */
+export const recordingChain = (r: { net?: Recording["net"]; chain?: string }) => r.chain || ((r.net ?? "testnet") === "mainnet" ? "ethereum" : "sepolia");
+
+/** Watch menu groups, one per chain: real funds first, then testnets, each group in its own order. */
+export function replayGroups<T extends { net?: Recording["net"]; chain?: string }>(list: T[]): { label: string; items: T[] }[] {
+  const keys = [...new Set(list.map((r) => chainOf(recordingChain(r))?.key ?? recordingChain(r)))];
+  const real = (k: string) => chainOf(k)?.testnet === false;
+  const order = [...keys.filter(real), ...keys.filter((k) => !real(k))];
+  return order.map((k) => ({
+    label: real(k) ? `${chainHeading(k)} · real funds` : chainHeading(k),
+    items: list.filter((r) => (chainOf(recordingChain(r))?.key ?? recordingChain(r)) === k),
+  }));
 }
 
 /** The single chip naming where the recording on screen ran. */
