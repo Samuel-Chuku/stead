@@ -12,12 +12,13 @@
 // sign anything, no transactions. No URL is ever printed.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { env, hasEnv } from "../src/config.js";
+import { chainById, knownSymbol } from "../src/chains.js";
 import { buildLog, type ChainLog, type ClaimRecord, type EvmTransfer, type RescueRecord } from "../src/rescuelog.js";
 import { buildRecords, fetchContract, linkRecords, type Records } from "../src/records.js";
 import { recordRescue, walletsOf, windowEnd } from "../src/recorder.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BLOCKSCOUT_ETHEREUM, contractTxs, evmTransfers, NEARDATA, reader, scrub, sleep, tokenSymbol, txLogs, type Reader } from "../src/chainread.js";
+import { BLOCKSCOUT_BY_CHAIN, BLOCKSCOUT_ETHEREUM, contractTxs, evmTransfers, NEARDATA, reader, scrub, sleep, tokenSymbol, txLogs, type Reader } from "../src/chainread.js";
 import {
   allPages, archivable, blockLogs, complete, endedAt, WAIT_COMPLETE_MS, feedRescue, followable, HOLD_ENDED_MS, isStale, modeFor, nextRead, POLL_MS, publishable, shardOf, TERMINAL, txStatusLogs,
   type FeedRescue, type LiveFeed, type LiveLog, type Mode, type NdBlock, type RescueState,
@@ -31,7 +32,8 @@ const host = args("--host")[0] ?? "127.0.0.1";
 const once = argv.includes("--once");
 // recorded once each rescue ends, never followed live (e.g. the mainnet contract): `--archive c`
 const archiveOnly = args("--archive");
-const SEPOLIA = 11155111;
+/** The reader for a market's own chain: its token transfers and symbols come from that chain's Blockscout. */
+const rdFor = (chainId: number | undefined) => ({ ...rd, blockscout: (chainId !== undefined && BLOCKSCOUT_BY_CHAIN[chainId]) || rd.blockscout });
 const TRANSFERS_MS: Record<Mode, number> = { idle: 30_000, dense: 10_000, sparse: 30_000 };
 const RECENT_OPEN_MS = 2 * 60_000; // older openings are rebuilt through the recorder path instead
 const BLOCK_GAP_MS = 300; // pace between neardata block reads (its free tier allows ~1 per 1.5 s sustained)
@@ -206,7 +208,7 @@ async function track(contract: string, rec: RescueRecord & { state: RescueState 
   const mk = `${contract}#${position.market_id}`;
   if (!marketCache.has(mk)) {
     const market = await view(contract, "get_market", { market_id: position.market_id });
-    marketCache.set(mk, { market, symbols: { collateral: await tokenSymbol(rd, market.collateral), debt: await tokenSymbol(rd, market.debt) } });
+    marketCache.set(mk, { market, symbols: { collateral: knownSymbol(market.collateral) ?? (await tokenSymbol(rdFor(market.chain_id), market.collateral)), debt: knownSymbol(market.debt) ?? (await tokenSymbol(rdFor(market.chain_id), market.debt)) } });
   }
   if (!paramsCache.has(contract)) paramsCache.set(contract, await view(contract, "get_params", {}));
   const { market, symbols } = marketCache.get(mk)!;
@@ -265,12 +267,12 @@ async function countWatching() {
       misses = 0;
       const mk = `${c}#${p.market_id}#chain`;
       if (!marketCache.has(mk)) marketCache.set(mk, { market: await view(c, "get_market", { market_id: p.market_id }), symbols: { collateral: "", debt: "" } });
-      if (marketCache.get(mk)!.market?.chain_id === SEPOLIA && p.evm_address) n++;
+      if (BLOCKSCOUT_BY_CHAIN[marketCache.get(mk)!.market?.chain_id] && p.evm_address) n++;
     }
   }
   watching = n;
   watchingAt = Date.now();
-  console.log(`${new Date().toISOString()} ${n} Sepolia positions registered (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+  console.log(`${new Date().toISOString()} ${n} EVM positions registered (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 }
 
 async function cycle() {
@@ -354,13 +356,13 @@ async function cycle() {
   for (const [key, e] of entries) {
     const openedMs = Number(BigInt(e.rec.opened_at) / 1_000_000n);
     if (e.position.evm_address && Date.now() - e.transfersAt > TRANSFERS_MS[mode]) {
-      e.transfers = await evmTransfers(rd, e.position.evm_address, openedMs - 5 * 60_000, 3).catch(() => e.transfers);
+      e.transfers = await evmTransfers(rdFor(e.market?.chain_id), e.position.evm_address, openedMs - 5 * 60_000, 3).catch(() => e.transfers);
       e.transfersAt = Date.now();
     }
     const logs = logsOf(e);
     await refreshClaims(e, logs);
     const log = buildLog({
-      contract: e.contract, nearNetwork: "testnet", evmChain: "sepolia",
+      contract: e.contract, nearNetwork: "testnet", evmChain: (e.market && chainById(e.market.chain_id)?.key) || "sepolia",
       rescue: e.rec, position: e.position, market: e.market, params: e.params, symbols: e.symbols,
       claims: [...e.claims.values()].filter((c): c is ClaimRecord => !!c), logs, transfers: e.transfers,
       stewardWallets: await walletsCached(e.contract, e.rec.members.map((m) => m.steward)),

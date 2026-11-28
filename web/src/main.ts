@@ -36,12 +36,15 @@ const DEFAULT_REPLAY = "8";
 let replayNote = ""; // shown once on the replay that opened because nothing was live
 const MAINNET_CONTRACT = "app.usestead.near";
 /** Any recorded rescue by id, read from the live feed (recorded there a few minutes after it ends):
- *  "mainnet-<id>" on app.usestead.near, "sepolia-demo:<id>" / "steadfi:<id>" on testnet. */
+ *  "mainnet-<id>" on app.usestead.near, "sepolia-demo:<id>" / "steadfi:<id>" / "multi:<id>" on testnet. */
 function feedReplay(r: string | null): Recording | null {
   let m = r ? /^mainnet-(\d+)$/.exec(r) : null;
   if (m) return { id: r!, label: `Rescue ${m[1]}`, url: `${liveFeedUrl()}/rescue/${MAINNET_CONTRACT}/${m[1]}.json`, net: "mainnet" };
-  m = r ? /^(sepolia-demo|steadfi):(\d+)$/.exec(r) : null;
-  if (m) return { id: r!, label: `Rescue ${m[2]}${m[1] === "steadfi" ? " · steadfi.testnet" : ""}`, url: `${liveFeedUrl()}/rescue/${m[1] === "steadfi" ? "steadfi.testnet" : "sepolia-demo.steadfi.testnet"}/${m[2]}.json`, net: "testnet" };
+  m = r ? /^(sepolia-demo|steadfi|multi):(\d+)$/.exec(r) : null;
+  if (m) {
+    const contract = m[1] === "steadfi" ? "steadfi.testnet" : `${m[1]}.steadfi.testnet`;
+    return { id: r!, label: `Rescue ${m[2]}${m[1] === "sepolia-demo" ? "" : ` · ${contract}`}`, url: `${liveFeedUrl()}/rescue/${contract}/${m[2]}.json`, net: "testnet" };
+  }
   return null;
 }
 const replayId = () => {

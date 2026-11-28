@@ -230,7 +230,7 @@ export function mountBorrow(root: HTMLElement): () => void {
       <div class="st-seg" role="group" aria-label="Network"><button data-net="testnet">TESTNET</button><button data-net="mainnet">MAINNET</button></div>
       <span class="st-bw-netnote" data-netnote></span>
     </div>
-    <div class="st-bw-grid"><div class="st-bw-col st-bw-left" data-left></div><div class="st-bw-col"><div class="st-bw-col" data-right></div><div data-histbox></div></div></div>
+    <div class="st-bw-grid"><div class="st-bw-col st-bw-left" data-left></div><div class="st-bw-col"><div class="st-bw-col" data-right></div><div data-boardbox></div><div data-histbox></div></div></div>
   </section>`;
   const left = root.querySelector<HTMLElement>("[data-left]")!;
   const right = root.querySelector<HTMLElement>("[data-right]")!;
@@ -728,6 +728,7 @@ export function mountBorrow(root: HTMLElement): () => void {
       if (histFor !== p.id || Date.now() - histAt > 60_000) void readHistory(p.id, chain, q.evm_address);
       snap = { debtUnits, homeUsdc, aTok, aBal, q: { ...q, id: p.id }, eth, collateralBase: d.collateralBase, debtBase: d.debtBase, ltBps: d.ltBps, hf: d.debtBase === 0n ? null : Number(d.hfWad) / 1e18, coll, debtHeld, claims };
       if (!right.querySelector(".st-bw-borrow input:focus")) paintRight();
+      syncBoard(q.active_auction ?? q.open_rescues[0] ?? null);
     } catch {
       /* a slow RPC: keep what's on screen and try again */
     }
@@ -745,6 +746,30 @@ export function mountBorrow(root: HTMLElement): () => void {
     if (c === null) hist.push({ at: 0, text: "The explorer couldn't be reached: showing what this browser recorded and the contract's rescues.", from: "browser" });
     histFor = pid;
     if (!right.querySelector(".st-bw-borrow input:focus")) paintRight();
+  }
+  // the live board (the bid ladder, gauge and journal), mounted once per rescue and kept across repaints
+  let boardKey = "";
+  let boardStop: (() => void) | null = null;
+  function syncBoard(rid: number | null) {
+    const box = root.querySelector<HTMLElement>("[data-boardbox]");
+    if (!box) return;
+    const key = rid === null ? "" : `${BORROW_NET[net].contract}#${rid}`;
+    if (key === boardKey) return;
+    boardStop?.();
+    boardStop = null;
+    boardKey = key;
+    box.innerHTML = "";
+    if (!key) return;
+    if (net === "mainnet") {
+      // the live feed follows the testnet contracts live; mainnet rescues are recorded when they end
+      box.innerHTML = `<div class="st-bw-card"><div class="st-label">RESCUE #${rid} · LIVE</div><p class="st-bw-quiet">Mainnet rescues appear on the board once they end: <a class="st-textlink" href="?replay=mainnet-${rid}#/live">replay rescue #${rid}</a> (available a few minutes after it ends). The alerts above follow it as it happens.</p></div>`;
+      return;
+    }
+    box.innerHTML = `<div class="st-bw-card st-bw-boardcard"><div class="st-label">RESCUE #${rid} · LIVE BOARD</div><div data-board></div></div>`;
+    void import("../board/live").then((m) => {
+      if (boardKey !== key || !alive) return;
+      boardStop = m.mountLive(box.querySelector<HTMLElement>("[data-board]")!, () => {}, "live", (r) => r.key === key);
+    });
   }
   let loadSeq = 0;
   /** Full load (network or account changed). `keep` leaves the current screen up while it reads. */
@@ -780,7 +805,12 @@ export function mountBorrow(root: HTMLElement): () => void {
     markets = ms;
     positions = ps;
     if (marketId === null || !ms.some((m) => m.id === marketId)) marketId = (ms.find((m) => m.ext?.gateway) ?? ms[0])?.id ?? null;
-    if (selected === null || !ps.some((p) => p.id === selected)) selected = ps.filter((p) => p.market_id === marketId).sort((a, b) => b.id - a.id)[0]?.id ?? null;
+    if (selected === null || !ps.some((p) => p.id === selected)) {
+      // ?pos=<id>; else a position with a rescue under way; else the newest one holding collateral (or the newest)
+      const here = ps.filter((p) => p.market_id === marketId).sort((a, b) => b.id - a.id);
+      const asked = Number(qs.get("pos"));
+      selected = (qs.has("pos") ? here.find((p) => p.id === asked) : undefined)?.id ?? here.find((p) => p.active_auction !== null || p.open_rescues.length > 0)?.id ?? here[0]?.id ?? null;
+    }
     paintLeft();
     paintRight();
     void readHome();
@@ -810,6 +840,7 @@ export function mountBorrow(root: HTMLElement): () => void {
   return () => {
     alive = false;
     clearTimeout(timer);
+    boardStop?.();
     offAccount();
   };
 }

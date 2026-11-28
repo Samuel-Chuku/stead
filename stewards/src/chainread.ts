@@ -19,6 +19,13 @@ export const MAINNET = {
   rpcs: ["https://rpc.mainnet.fastnear.com", "https://rpc.mainnet.near.org"],
 };
 export const BLOCKSCOUT_ETHEREUM = "https://eth.blockscout.com/api/v2";
+/** Blockscout's API for each EVM chain a market can be on (token transfers, transactions, symbols). */
+export const BLOCKSCOUT_BY_CHAIN: Record<number, string> = {
+  1: BLOCKSCOUT_ETHEREUM,
+  11155111: "https://eth-sepolia.blockscout.com/api/v2",
+  8453: "https://base.blockscout.com/api/v2",
+  84532: "https://base-sepolia.blockscout.com/api/v2",
+};
 const TIMEOUT_MS = 10_000;
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
