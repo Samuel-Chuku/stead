@@ -465,7 +465,8 @@ export class Keeper {
 
   async liveRescues(): Promise<Rescue[]> {
     const out = await this.cursor.read();
-    return out.filter((r) => !FINAL.includes(r.state) && (!this.scope || this.scope.has(r.position_id)));
+    // only this market's rescues: another market's settlement legs need that chain's gas and RPC
+    return out.filter((r) => !FINAL.includes(r.state) && (!this.scope || this.scope.has(r.position_id)) && this.positions.has(r.position_id));
   }
 
   /** Public housekeeping anyone may do: close auctions, expire missed top-ups, sign settlement legs. */
