@@ -3,16 +3,24 @@
 // the position address's Sepolia token transfers. Read-only. The time window comes from the rescue's
 // own record (opened, claims opened, buy-back window, settlement), so nothing is scanned blindly.
 import { buildLog, type ClaimRecord, type Inputs, type RescueLog } from "./rescuelog.js";
-import { contractTxs, evmSentTxs, evmTransfers, tokenSymbol, txLogs, type Reader } from "./chainread.js";
+import { BLOCKSCOUT_BY_CHAIN, contractTxs, evmSentTxs, tokenSymbol, txLogs, type Reader } from "./chainread.js";
+import { transfersOnChain } from "./evmlogs.js";
+import { knownSymbol } from "./chains.js";
+import { HOME_PATH, addressFromDerivedKey } from "./mpccore.js";
 
 const MIN = 60_000_000_000n;
 
-/** The winners' Sepolia wallets (their registered payouts), lowercased → steward account. */
+/** The winners' EVM wallets, lowercased → steward account: each one's registered payout and its home
+ *  address (the address NEAR's MPC signs for as that account, from which a steward without an EVM key
+ *  sends its top-up). */
 export async function walletsOf(rd: Reader, contract: string, stewards: string[]): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
+  const mpc = contract.endsWith(".near") ? "v1.signer" : "v1.signer-prod.testnet";
   for (const s of new Set(stewards)) {
     const a = await rd.view(contract, "get_evm_payout", { account_id: s }).catch(() => null);
     if (a) out[String(a).toLowerCase()] = s;
+    const key = await rd.view(mpc, "derived_public_key", { path: HOME_PATH, predecessor: s, domain_id: 0 }).catch(() => null);
+    if (typeof key === "string" && key.startsWith("secp256k1:")) out[addressFromDerivedKey(key).toLowerCase()] = s;
   }
   return out;
 }
@@ -79,10 +87,12 @@ export async function recordRescue(rd: Reader, contract: string, rid: number, no
   // Sepolia's tokens but its transactions exist nowhere public: no transfers, labelled unverified.
   const where = recordingChains(contract, market.chain_id);
   const sepolia = where.evmChain !== "fork";
-  const transfers = sepolia ? await evmTransfers(rd, position.evm_address, Number(fromNs / 1_000_000n)) : [];
+  // each market's own chain: its Blockscout, or its RPCs where the explorer refuses scripts (Base)
+  const rde = { ...rd, blockscout: BLOCKSCOUT_BY_CHAIN[market.chain_id] ?? rd.blockscout };
+  const transfers = sepolia ? await transfersOnChain(rd, market.chain_id, position.evm_address, Number(fromNs / 1_000_000n)) : [];
   // the position's own transactions (a settlement's legs), only when there was a settlement
-  const sent = sepolia && rescue.settlement ? await evmSentTxs(rd, position.evm_address, Number(BigInt(rescue.settlement.started_at) / 1_000_000n) - 5 * 60_000) : undefined;
-  const symbols = { collateral: await tokenSymbol(rd, market.collateral), debt: await tokenSymbol(rd, market.debt) };
+  const sent = sepolia && rescue.settlement ? await evmSentTxs(rde, position.evm_address, Number(BigInt(rescue.settlement.started_at) / 1_000_000n) - 5 * 60_000) : undefined;
+  const symbols = { collateral: knownSymbol(market.collateral) ?? (await tokenSymbol(rde, market.collateral)), debt: knownSymbol(market.debt) ?? (await tokenSymbol(rde, market.debt)) };
   // the winners' wallets, and the settler's (a steward that took over a settlement may not be a winner)
   const stewardWallets = await walletsOf(rd, contract, [...rescue.members.map((m: { steward: string }) => m.steward), ...(rescue.settlement?.settler ? [rescue.settlement.settler] : [])]);
   const inputs: Inputs = { contract, nearNetwork: where.nearNetwork, evmChain: where.evmChain, rescue, position, market, params, symbols, claims, logs, transfers, sent, stewardWallets };

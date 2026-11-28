@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import type { RescueLog } from "../src/rescuelog.js";
 import { recordingChains } from "../src/recorder.js";
 import { buildRecords, type MarketRec } from "../src/records.js";
-import { evmName, marketChip, replayGroups, type Recording } from "../../web/src/board/controls.js";
+import { evmName, explorerLabel, isEvmEvidence, isMainnetChain, marketChip, replayGroups, type Recording } from "../../web/src/board/controls.js";
 import { boardAt, fmtAmt } from "../../web/src/board/model.js";
 import { listNet, symbolOf } from "../../web/src/lists/mainnet.js";
 import { pageHref } from "../../web/src/lists/pages.js";
@@ -22,7 +22,7 @@ describe("Watch menu", () => {
   ];
   it("puts real funds first, then Sepolia, each group in its own order", () => {
     const g = replayGroups(list);
-    expect(g.map((x) => x.label)).toEqual(["Ethereum mainnet (real funds)", "Sepolia"]);
+    expect(g.map((x) => x.label)).toEqual(["Mainnet (real funds)", "Sepolia"]);
     expect(g[0].items.map((x) => x.id)).toEqual(["mainnet-81", "mainnet-78"]);
     expect(g[1].items.map((x) => x.id)).toEqual(["8", "10"]);
   });
@@ -114,5 +114,25 @@ describe("mainnet recordings", () => {
     expect(lead.bps).toBe(150);
     const close = log.events.find((e) => e.kind === "AUCTION_CLOSE") as any;
     expect(close.winners).toEqual([expect.objectContaining({ steward: "deep", bps: 150 })]);
+  });
+});
+
+describe("chain labels come from the chain registry", () => {
+  const market = { id: 1, collateral: "WETH", debt: "USDC", collateralDecimals: 18, debtDecimals: 6, ltBps: 8400, liqBonusBps: 500 };
+  it("names a Base mainnet recording as Base, not Sepolia or Ethereum", () => {
+    expect(marketChip({ evmChain: "base", market } as any)).toBe("BASE MAINNET · WETH/USDC");
+    expect(marketChip({ evmChain: "ethereum", market } as any)).toBe("ETHEREUM MAINNET · WETH/USDC");
+    expect(marketChip({ evmChain: "base-sepolia", market } as any)).toBe("BASE SEPOLIA · MARKET 1 · WETH/USDC");
+    expect(marketChip({ evmChain: "sepolia", market } as any)).toBe("SEPOLIA · MARKET 1 · WETH/USDC");
+    expect(evmName("base")).toBe("Base");
+    expect(isMainnetChain("base")).toBe(true);
+    expect(isMainnetChain("base-sepolia")).toBe(false);
+  });
+  it("links Base evidence to Basescan and counts it as an EVM record", () => {
+    expect(isEvmEvidence("base")).toBe(true);
+    expect(explorerLabel("base")).toBe("Basescan");
+    expect(explorerLabel("ethereum")).toBe("Etherscan");
+    expect(isEvmEvidence("near-mainnet")).toBe(false);
+    expect(explorerLabel("near-mainnet")).toBe("NearBlocks");
   });
 });

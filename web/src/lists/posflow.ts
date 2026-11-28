@@ -175,7 +175,7 @@ export function wireProtections(root: HTMLElement, rescues: RescueRow[], signal:
       opener = b;
       openKey = key;
       const outcome = rowOutcome(row);
-      dlg.querySelector("[data-sv-label]")!.textContent = `RESCUE ${id} · POSITION ${row.positionId} · ${row.contract.endsWith(".near") ? "ETHEREUM MAINNET" : row.chain === "local fork" ? "LOCAL FORK, UNVERIFIED" : "SEPOLIA TESTNET"}`;
+      dlg.querySelector("[data-sv-label]")!.textContent = `RESCUE ${id} · POSITION ${row.positionId} · ${row.chain === "local fork" ? "LOCAL FORK, UNVERIFIED" : row.contract.endsWith(".near") ? `${row.chain.toUpperCase()} MAINNET` : `${row.chain.toUpperCase()} TESTNET`}`;
       dlg.querySelector("#st-pos-flow-title")!.textContent = `Rescue ${id}: ${outcome === "running" ? (STAGE[row.state] ?? row.state) : OUTCOME_WORD[outcome].toLowerCase()}`;
       panel.innerHTML = `<p class="st-dash-prot-note">Reading rescue ${id} from ${esc(contract)}…</p>`;
       dlg.scrollTop = 0;

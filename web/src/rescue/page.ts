@@ -9,6 +9,7 @@ import { story, txLink } from "./story";
 import { chartRunOf, costChart, wireCostChart } from "./costchart";
 import { powerOn, rollOnView } from "../ambience/stead-ambience.js";
 import { ago } from "../time";
+import { evmName, explorerLabel, isEvmEvidence } from "../board/controls";
 
 type Ev<K extends RescueEvent["kind"]> = Extract<RescueEvent, { kind: K }>;
 export type ProofKind = "readings" | "auction" | "topup" | "claim" | "payouts";
@@ -39,7 +40,7 @@ export function proofRows(log: RescueLog): ProofRow[] {
     let step = label[e.kind];
     if (e.kind === "BID") step = `${e.steward} bids ${e.bps} bps`;
     if (e.kind === "TOPUP_SENT") step = `${e.steward} supplies ${fmtAmt(e.amount)} ${e.asset}`;
-    if (e.kind === "READING") step = `Health ${e.hf.toFixed(3)}`;
+    if (e.kind === "READING") step = e.hf > 1e9 ? "Health: no debt (position repaid)" : `Health ${e.hf.toFixed(3)}`;
     if (e.kind === "PAYOUT") step = e.purpose === "buyback" ? `${fmtAmt(e.amount)} ${e.asset} paid to the claim owner` : `${fmtAmt(e.amount)} ${e.asset} refunded to the borrower`;
     const kind = KIND[e.kind];
     if (!step || !kind) continue;
@@ -250,7 +251,7 @@ export function render(log: RescueLog, path: CostPath | null): string {
     { id: "all", label: "ALL" }, { id: "readings", label: "READINGS" }, { id: "auction", label: "AUCTION" },
     { id: "topup", label: "TOP-UP" }, { id: "claim", label: "CLAIM & BUY-BACK" }, { id: "payouts", label: "PAYOUTS" },
   ];
-  const chainOf = (ev: Evidence) => (ev.chain === "sepolia" || ev.chain === "ethereum" ? "evm" : "near");
+  const chainOf = (ev: Evidence) => (isEvmEvidence(ev.chain) ? "evm" : "near");
   const count = (k: string) => (k === "all" ? rows.length : rows.filter((r) => r.kind === k).length);
   const proofs = `
     <section class="st-panel st-sect" aria-labelledby="proofs-h" data-proofs>
@@ -263,7 +264,7 @@ export function render(log: RescueLog, path: CostPath | null): string {
           ${kinds.filter((k) => count(k.id) > 0).map((k) => `<option value="${k.id}">${k.id === "all" ? "Every record" : k.label.charAt(0) + k.label.slice(1).toLowerCase()} (${count(k.id)})</option>`).join("")}
         </select></label>
         <label class="st-select"><span class="st-select-label">Chain</span><select data-chain-select>
-          <option value="all">Both chains</option><option value="near">NEAR</option><option value="evm">${log.evmChain === "sepolia" ? "Sepolia" : "Ethereum"}</option>
+          <option value="all">Both chains</option><option value="near">NEAR</option><option value="evm">${evmName(log.evmChain)}</option>
         </select></label>
       </div>
       <div class="st-table-wrap">
@@ -272,7 +273,7 @@ export function render(log: RescueLog, path: CostPath | null): string {
           <tbody>
             ${rows
               .map(
-                (r) => `<tr data-kind="${r.kind}" data-chain="${chainOf(r.ev)}"><td class="st-mono">${clock(log, r.t)}</td><td class="st-proof-step">${esc(r.step)}</td><td class="st-mono">${esc(shortId(r.ev.tx))}${r.ev.block ? ` · block ${r.ev.block.toLocaleString("en-US")}` : ""}</td><td><a class="st-textlink st-extlink" href="${r.ev.url}" target="_blank" rel="noopener" aria-label="${r.ev.chain === "sepolia" || r.ev.chain === "ethereum" ? "Etherscan" : "NearBlocks"}: ${esc(r.step)} (opens in a new tab)">${r.ev.chain === "sepolia" || r.ev.chain === "ethereum" ? "Etherscan" : "NearBlocks"}${icon("external", 14)}</a></td><td>${chip(r.ev)}</td></tr>`,
+                (r) => `<tr data-kind="${r.kind}" data-chain="${chainOf(r.ev)}"><td class="st-mono">${clock(log, r.t)}</td><td class="st-proof-step">${esc(r.step)}</td><td class="st-mono">${esc(shortId(r.ev.tx))}${r.ev.block ? ` · block ${r.ev.block.toLocaleString("en-US")}` : ""}</td><td><a class="st-textlink st-extlink" href="${r.ev.url}" target="_blank" rel="noopener" aria-label="${explorerLabel(r.ev.chain)}: ${esc(r.step)} (opens in a new tab)">${explorerLabel(r.ev.chain)}${icon("external", 14)}</a></td><td>${chip(r.ev)}</td></tr>`,
               )
               .join("")}
             <tr class="st-proof-empty" data-proof-empty hidden><td colspan="5">No record of this kind on this chain for this rescue.</td></tr>
@@ -371,7 +372,7 @@ function wireProofs(root: HTMLElement) {
 export async function mountProofs(root: HTMLElement, replays: { id: string; url: string }[], o: { net?: "testnet" | "mainnet"; bar?: string } = {}) {
   const main = o.net === "mainnet";
   const bar = o.bar ?? "";
-  const evm = main ? "Ethereum" : "Sepolia";
+  const evm = main ? "EVM" : "Sepolia";
   root.innerHTML = `${bar}<section class="st-panel st-page"><div class="st-label">PROOFS</div><p class="st-empty">Loading the recorded rescues…</p></section>`;
   let logs: RescueLog[];
   try {
@@ -392,12 +393,12 @@ export async function mountProofs(root: HTMLElement, replays: { id: string; url:
     { id: "topup", label: "TOP-UP" }, { id: "claim", label: "CLAIM & BUY-BACK" }, { id: "payouts", label: "PAYOUTS" },
   ];
   const count = (k: string) => (k === "all" ? rows.length : rows.filter((r) => r.kind === k).length);
-  const chainOf = (ev: Evidence) => (ev.chain === "sepolia" || ev.chain === "ethereum" ? "evm" : "near");
+  const chainOf = (ev: Evidence) => (isEvmEvidence(ev.chain) ? "evm" : "near");
   root.innerHTML = `${bar}
     <section class="st-panel st-sect" aria-labelledby="proofs-h" data-proofs>
       <div class="st-sect-head">
         <div><div class="st-label">PROOFS</div><h1 class="st-page-title" id="proofs-h">Every step, linked to its record</h1>
-        <p class="st-list-sub">Each verified reading, bid, top-up, claim and payment behind the ${logs.length} recorded rescues, newest first. ${main ? "Real funds on Ethereum mainnet, contract app.usestead.near. " : ""}A PROVEN reading is an OutLayer proof that several ${evm} RPCs agreed on the block.</p></div>
+        <p class="st-list-sub">Each verified reading, bid, top-up, claim and payment behind the ${logs.length} recorded rescues, newest first. ${main ? "Real funds on Ethereum and Base mainnet, contract app.usestead.near. " : ""}A PROVEN reading is an OutLayer proof that several ${evm} RPCs agreed on the block.</p></div>
         <p class="st-proof-count" data-proof-count aria-live="polite"></p>
       </div>
       <div class="st-list-tools st-proof-tools">
@@ -414,7 +415,7 @@ export async function mountProofs(root: HTMLElement, replays: { id: string; url:
           <tbody>
             ${rows
               .map(
-                (r) => `<tr data-kind="${r.kind}" data-chain="${chainOf(r.ev)}"><td>${ago(r.at)}</td><td><a class="st-textlink" href="${main ? `?replay=${r.page}#/live` : `?rescue=${r.page}#/rescues`}">#${r.log.rescueId}</a></td><td class="st-proof-step">${esc(r.step)}</td><td class="st-mono">${esc(shortId(r.ev.tx))}${r.ev.block ? ` · block ${r.ev.block.toLocaleString("en-US")}` : ""}</td><td><a class="st-textlink st-extlink" href="${r.ev.url}" target="_blank" rel="noopener" aria-label="${r.ev.chain === "sepolia" || r.ev.chain === "ethereum" ? "Etherscan" : "NearBlocks"}: ${esc(r.step)} (opens in a new tab)">${r.ev.chain === "sepolia" || r.ev.chain === "ethereum" ? "Etherscan" : "NearBlocks"}${icon("external", 14)}</a></td><td>${chip(r.ev)}</td></tr>`,
+                (r) => `<tr data-kind="${r.kind}" data-chain="${chainOf(r.ev)}"><td>${ago(r.at)}</td><td><a class="st-textlink" href="${main ? `?replay=${r.page}#/live` : `?rescue=${r.page}#/rescues`}">#${r.log.rescueId}</a></td><td class="st-proof-step">${esc(r.step)}</td><td class="st-mono">${esc(shortId(r.ev.tx))}${r.ev.block ? ` · block ${r.ev.block.toLocaleString("en-US")}` : ""}</td><td><a class="st-textlink st-extlink" href="${r.ev.url}" target="_blank" rel="noopener" aria-label="${explorerLabel(r.ev.chain)}: ${esc(r.step)} (opens in a new tab)">${explorerLabel(r.ev.chain)}${icon("external", 14)}</a></td><td>${chip(r.ev)}</td></tr>`,
               )
               .join("")}
             <tr class="st-proof-empty" data-proof-empty hidden><td colspan="6">No record of this kind on this chain.</td></tr>

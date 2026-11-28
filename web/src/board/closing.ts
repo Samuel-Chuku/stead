@@ -3,6 +3,7 @@
 // takeover, repay, each payout, settled, refund). Steps run left to right joined by arrows; the
 // arrow into the current step flows while its transaction is awaited, fills once when it lands, and
 // the step that landed flashes. Every finished step links its own transaction.
+import { explorerLabel } from "./controls";
 import type { Evidence, RescueLog } from "../../../stewards/src/rescuelog";
 import { CODE, type Board, type SettleStep } from "./model";
 import { icon } from "../icons";
@@ -16,7 +17,7 @@ const clockText = (ms: number) => new Date(ms).toISOString().slice(11, 19);
 
 /** A step's transaction: where it is (Etherscan or NearBlocks) and the start of its hash. */
 export const txLink = (ev: Evidence) =>
-  `<a class="st-txlink st-close-tx" href="${esc(ev.url)}" target="_blank" rel="noopener"><span>${ev.chain.startsWith("near") ? "NearBlocks" : "Etherscan"}</span><span class="st-txlink-where">${esc(ev.tx.slice(0, 10))}…</span>${icon("external", 12)}</a>`;
+  `<a class="st-txlink st-close-tx" href="${esc(ev.url)}" target="_blank" rel="noopener"><span>${explorerLabel(ev.chain)}</span><span class="st-txlink-where">${esc(ev.tx.slice(0, 10))}…</span>${icon("external", 12)}</a>`;
 
 type Flow = { kind: "buyback" | "settlement"; steps: SettleStep[]; done: boolean };
 export const flowOf = (b: Board): Flow | null =>

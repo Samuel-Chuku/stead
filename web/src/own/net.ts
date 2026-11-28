@@ -301,7 +301,7 @@ export type FlowStep = {
   /** the contract has queued it but not yet seen it land */
   pending?: boolean;
   /** the transactions a recording of the rescue names for this step (own/flowlinks.ts) */
-  txs?: { href: string; label: "NearBlocks" | "Etherscan"; ref: string }[];
+  txs?: { href: string; label: string; ref: string }[];
 };
 export type FlowOpts = {
   coll: Token;

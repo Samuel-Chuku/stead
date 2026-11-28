@@ -381,7 +381,7 @@ function journal(log: RescueLog, seen: RescueEvent[]): JournalLine[] {
         at("TOP-UP", "plain", `Top-up deadline passed · ${e.slashed} bond${e.slashed === 1 ? "" : "s"} slashed`, e.evidence);
         break;
       case "READING":
-        at("READING", "plain", `Health ${e.hf.toFixed(3)} proven at block ${fmtBlock(e.evidence.block)}`, e.evidence);
+        at("READING", "plain", `${e.hf > 1e9 ? "No debt (position repaid)" : `Health ${e.hf.toFixed(3)}`} proven at block ${fmtBlock(e.evidence.block)}`, e.evidence);
         break;
       case "CLAIM_MINTED":
         at("CLAIM", "exposure", `Claim ${e.claim} to ${e.holder}: ${fmtAmt(e.owed)} + ${fmtAmt(e.premium)} ${e.asset} premium`, e.evidence);

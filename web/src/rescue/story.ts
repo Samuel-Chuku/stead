@@ -1,6 +1,7 @@
 // A rescue told step by step, from the trigger to the end: each step says what happened in plain
 // words, with its numbers and a labelled link to the real transaction (NearBlocks or Etherscan).
 // Readings between the steps fold into one line each, so the story stays readable.
+import { explorerLabel } from "../board/controls";
 import type { Evidence, RescueEvent, RescueLog } from "../../../stewards/src/rescuelog";
 import { CODE, fmtAmt } from "../board/model";
 import { icon } from "../icons";
@@ -15,7 +16,7 @@ const usd = (n: number) => "$" + n.toLocaleString("en-US", { minimumFractionDigi
 /** A labelled button to the transaction: where it is and what it proves. */
 export function txLink(ev: Evidence | undefined, label: string): string {
   if (!ev) return "";
-  const where = ev.chain.startsWith("near") ? "NearBlocks" : ev.chain === "sepolia" ? "Etherscan (Sepolia)" : "Etherscan";
+  const where = ev.chain === "sepolia" ? "Etherscan (Sepolia)" : explorerLabel(ev.chain);
   if (!ev.url) return `<span class="st-txlink is-local">${esc(label)} · local fork, not public</span>`;
   const mark = ev.mark === "proven" ? (ev.rpcs ? ` · proven, ${ev.rpcs} RPCs agree` : "") : ev.mark === "reported" ? " · reported" : " · unverified";
   return `<a class="st-txlink" href="${ev.url}" target="_blank" rel="noopener"><span>${esc(label)}</span><span class="st-txlink-where">${where}${ev.block ? ` · block ${ev.block.toLocaleString("en-US")}` : ""}${mark}</span>${icon("external", 13)}</a>`;

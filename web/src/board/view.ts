@@ -6,7 +6,7 @@ import { poolMarkup, updatePool } from "./pool";
 import { closingMarkup, txLink, updateClosing } from "./closing";
 import { crown } from "../crown";
 import { powerOn } from "../ambience/stead-ambience.js";
-import { clockDigits, marketChip, replayGroups } from "./controls";
+import { clockDigits, evmName, isMainnetChain, marketChip, replayGroups } from "./controls";
 
 /** The recordings as one compact native menu, real funds first (keyboard and screen readers for free). */
 function watchMenu(list: ReplayChoice[], current: string | undefined, mode: BoardMode) {
@@ -53,9 +53,9 @@ export function mountBoard(root: HTMLElement, log: RescueLog, controls: BoardCon
   const a = log.atOpen;
   const liqCost = a ? (a.debtUsd * 0.5 * m.liqBonusBps) / 10_000 : null;
   // the stewards that run on the recording's network: mainnet runs three of the five
-  const roster = log.evmChain === "ethereum" ? STEWARD_ORDER.filter((x) => x === "patient" || x === "deep" || x === "swift") : STEWARD_ORDER;
-  for (const el of document.querySelectorAll<HTMLElement>('[data-status="network"]')) el.textContent = log.evmChain === "ethereum" ? "Ethereum" : "Sepolia";
-  dispatchEvent(new CustomEvent("stead:net", { detail: log.evmChain === "ethereum" ? "mainnet" : "testnet" }));
+  const roster = isMainnetChain(log.evmChain) ? STEWARD_ORDER.filter((x) => x === "patient" || x === "deep" || x === "swift") : STEWARD_ORDER;
+  for (const el of document.querySelectorAll<HTMLElement>('[data-status="network"]')) el.textContent = evmName(log.evmChain);
+  dispatchEvent(new CustomEvent("stead:net", { detail: isMainnetChain(log.evmChain) ? "mainnet" : "testnet" }));
   root.innerHTML = `
   <div class="st-board">
     <header class="st-annunciator" aria-label="Status" data-panel>
@@ -207,10 +207,12 @@ export function mountBoard(root: HTMLElement, log: RescueLog, controls: BoardCon
         fill.style.height = pct(b.hf) + "%";
         fill.classList.toggle("is-below", b.below);
         const hfEl = q("[data-hf]");
-        hfEl.textContent = b.hf.toFixed(2);
+        // no debt left: Aave reports the largest health factor there is, and nothing can be liquidated
+        const noDebt = b.hf > 1e9;
+        hfEl.textContent = noDebt ? "∞" : b.hf.toFixed(2);
         hfEl.classList.toggle("is-below", b.below);
-        q(".st-gauge").setAttribute("aria-label", `Health factor ${b.hf.toFixed(2)}`);
-        q("[data-consequence]").innerHTML = `${m.collateral} can fall <strong>${consequence(b.hf)}%</strong> before liquidation.`;
+        q(".st-gauge").setAttribute("aria-label", noDebt ? "Health factor: no debt" : `Health factor ${b.hf.toFixed(2)}`);
+        q("[data-consequence]").innerHTML = noDebt ? "No debt: nothing can be liquidated." : `${m.collateral} can fall <strong>${consequence(b.hf)}%</strong> before liquidation.`;
       }
       const ev = q<HTMLAnchorElement>("[data-hf-evidence]");
       if (b.hfEvidence) {

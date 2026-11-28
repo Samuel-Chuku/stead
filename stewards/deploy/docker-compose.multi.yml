@@ -1,0 +1,35 @@
+# A third stack, for the multi-chain testnet contract (multi.steadfi.testnet, market 0 on Base Sepolia):
+# its keeper only (stewards run when a rescue is wanted). Its own image tag, so building it never
+# rebuilds the other stacks' bots, and its own NEAR key, so it never shares a nonce with them.
+#   cd stewards/deploy && docker compose -f docker-compose.multi.yml up -d --build
+# Secrets on the host (uid 1000, mode 600):
+#   /opt/stead/secrets-multi/.env    NEAR_RPC_URL / NEAR_TX_RPC_URL (a keyed testnet node), no EVM keys
+#   /opt/stead/secrets-multi/near/   a third NEAR key of reporter.steadfi.testnet
+name: stead-multi
+
+services:
+  keeper:
+    build:
+      context: ../..
+      dockerfile: stewards/deploy/Dockerfile
+    image: stead-multi:local
+    restart: always
+    command: ["scripts/keeper.ts"]
+    environment:
+      STEAD_EVM: base-sepolia
+      NEAR_CONTRACT_ID: multi.steadfi.testnet
+      STEAD_MARKET_ID: "0"
+      NEAR_REPORTER_ACCOUNT: reporter.steadfi.testnet
+      NEAR_CREDENTIALS_DIR: /secrets/near
+      KEEPER_INTERVAL_MS: "6000"
+      AI_BASE_URL: http://ai.disabled.invalid
+    volumes:
+      - /opt/stead/secrets-multi/.env:/app/.env:ro
+      - /opt/stead/secrets-multi/near:/secrets/near:ro
+      - /opt/stead/logs-multi:/app/stewards/logs
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    mem_limit: 384m

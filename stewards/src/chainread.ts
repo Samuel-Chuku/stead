@@ -8,7 +8,7 @@ export const NEARBLOCKS = "https://api-testnet.nearblocks.io/v3";
 // public archival nodes, tried in turn (each rate-limits on its own)
 export const ARCHIVALS = ["https://archival-rpc.testnet.near.org", "https://archival-rpc.testnet.fastnear.com"];
 // regular (recent state) nodes for views of the current state; archival as the last resort
-export const RPCS = ["https://rpc.testnet.near.org", "https://rpc.testnet.fastnear.com", ...ARCHIVALS];
+export const RPCS = ["https://rpc.testnet.fastnear.com", ...ARCHIVALS]; // rpc.testnet.near.org answers "endpoint is deprecated"
 export const NEARDATA = "https://testnet.neardata.xyz/v0";
 export const BLOCKSCOUT = "https://eth-sepolia.blockscout.com/api/v2";
 // NEAR mainnet and Ethereum mainnet counterparts, for readers made with `net: "mainnet"` / an

@@ -76,7 +76,8 @@ services:
     # its own image tag: building it never rebuilds the running keeper and stewards
     image: stead-live:local
     # also records each mainnet rescue a few minutes after it ends (read-only, public nodes)
-    command: ["scripts/live-feed.ts", "--serve", "8788", "--host", "0.0.0.0", "--archive", "app.usestead.near"]
+    # follows the Sepolia contracts and the multi-chain one (Base Sepolia) live
+    command: ["scripts/live-feed.ts", "--contract", "sepolia-demo.steadfi.testnet", "--contract", "steadfi.testnet", "--contract", "multi.steadfi.testnet", "--serve", "8788", "--host", "0.0.0.0", "--archive", "app.usestead.near"]
     environment:
       STEAD_EVM: sepolia
       DEMO_RUNNER_URL: http://demo-runner:8789

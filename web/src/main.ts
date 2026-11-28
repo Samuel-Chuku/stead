@@ -325,12 +325,12 @@ function fill(r: Route) {
   } else if (r === "mainnet") {
     unmount = mountMainnet(content);
   } else if (r === "proofs") {
-    // Proofs: the testnet recordings by default, the mainnet ones (rescues 81 and 78) on the switch
+    // Proofs: the testnet recordings by default, every recorded mainnet rescue on the switch
     const drawProofs = () => {
       const net = listNet(location.search, readStoredNet());
       const bar = `<div class="st-net-bar">${netSwitch(net)}${net === "mainnet" ? `<p class="st-net-note">${MAINNET_NOTE}</p>` : ""}</div>`;
-      const reps = REPLAYS.filter((x) => x.net === net);
-      void mountProofs(content, reps, { net, bar }).then(() => {
+      // after the feed's recordings have joined the list (the shipped ones alone if the feed is down)
+      void replaysReady.catch(() => undefined).then(() => mountProofs(content, REPLAYS.filter((x) => x.net === net), { net, bar })).then(() => {
         content.querySelectorAll<HTMLButtonElement>("[data-net]").forEach((b) =>
           b.addEventListener("click", () => {
             if (b.dataset.net === net) return;

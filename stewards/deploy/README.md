@@ -29,3 +29,15 @@ systemctl enable --now stead-keeper stead-steward@patient stead-steward@swift st
 ```
 
 Every log line carries the trust label of the mode it runs in.
+
+## The multi-chain testnet keeper (Base Sepolia)
+A third stack, `docker-compose.multi.yml`: the keeper for `multi.steadfi.testnet` (market 0 on Base Sepolia),
+its own image tag (`stead-multi:local`, so building it never rebuilds the other stacks' bots) and its own NEAR key
+(a third full-access key of `reporter.steadfi.testnet`, so it never shares a nonce with the other keepers).
+```
+/opt/stead/secrets-multi/.env    NEAR_RPC_URL / NEAR_TX_RPC_URL: a keyed testnet node (no EVM keys)
+/opt/stead/secrets-multi/near/   reporter.steadfi.testnet.json
+cd stewards/deploy && docker compose -f docker-compose.multi.yml up -d --build
+```
+The live feed follows `multi.steadfi.testnet` alongside the Sepolia contracts (its `--contract` list in
+`docker-compose.demo.yml`), reading each market's own chain.

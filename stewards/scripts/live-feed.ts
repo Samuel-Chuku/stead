@@ -13,6 +13,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { env, hasEnv } from "../src/config.js";
 import { chainById, knownSymbol } from "../src/chains.js";
+import { transfersOnChain } from "../src/evmlogs.js";
 import { buildLog, type ChainLog, type ClaimRecord, type EvmTransfer, type RescueRecord } from "../src/rescuelog.js";
 import { buildRecords, fetchContract, linkRecords, type Records } from "../src/records.js";
 import { recordRescue, walletsOf, windowEnd } from "../src/recorder.js";
@@ -356,7 +357,7 @@ async function cycle() {
   for (const [key, e] of entries) {
     const openedMs = Number(BigInt(e.rec.opened_at) / 1_000_000n);
     if (e.position.evm_address && Date.now() - e.transfersAt > TRANSFERS_MS[mode]) {
-      e.transfers = await evmTransfers(rdFor(e.market?.chain_id), e.position.evm_address, openedMs - 5 * 60_000, 3).catch(() => e.transfers);
+      e.transfers = await transfersOnChain(rd, e.market?.chain_id ?? 11155111, e.position.evm_address, openedMs - 5 * 60_000, 3).catch(() => e.transfers);
       e.transfersAt = Date.now();
     }
     const logs = logsOf(e);
@@ -501,7 +502,9 @@ function loadArchive() {
   archiveIndex = m;
 }
 const ENDED = new Set(["bought_back", "settled", "failed"]);
-const mainnetRd = reader("stead-live-feed", {}, { net: "mainnet", blockscout: BLOCKSCOUT_ETHEREUM });
+// the keyed mainnet node when one is set (the public mainnet RPCs rate-limit a recording's reads)
+const ownMainnet = hasEnv("MAINNET_NEAR_RPC_URL") ? env("MAINNET_NEAR_RPC_URL").split(",").map((u) => u.trim()).filter(Boolean) : [];
+const mainnetRd = reader("stead-live-feed", { current: ownMainnet, archival: ownMainnet }, { net: "mainnet", blockscout: BLOCKSCOUT_ETHEREUM });
 const readerFor = (c: string): Reader => (c.endsWith(".near") ? mainnetRd : rd);
 const allRescues = (r: Reader, c: string) => allPages<any>((from, limit) => r.view(c, "get_rescues", { from, limit }));
 async function archiveLoop() {
