@@ -186,3 +186,11 @@ p, .st-prose { font-variant-numeric: normal; }
 .st-chain--arbitrum.is-test svg { color: var(--st-chain-arbitrum-edge); }
 .st-chain.is-fork { background: var(--st-hatch-unverified); border-color: var(--st-hair); color: var(--st-ink); }
 .st-chain-row { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* Native dropdowns (the Watch menu, list filters): the browser draws the open list itself, light by
+   default, while the text inherits the theme's ink, which made options unreadable in dark. Tell the
+   browser the theme, and colour the options and group labels explicitly. */
+:root { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
+select option, select optgroup { background: var(--st-panel); color: var(--st-ink); }
+select optgroup { font-weight: 700; }

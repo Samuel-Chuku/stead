@@ -135,7 +135,7 @@ const markOf = (p: PositionRow) => (p.chain === "local fork" ? "reported, local 
 const positionItem = (p: PositionRow, rescues: RescueRow[]): Item => ({
   chain: p.chain,
   extra: protectionsHtml(rescues, p),
-  cells: [`<span class="st-num">#${p.id}</span><span class="st-item-chain">${chainTag(p.chain)}</span>`, `<span class="st-item-main">${esc(p.pair)}</span><span class="st-item-sub">${esc(p.owner)}</span>`, hfShort(p), state(p.status)],
+  cells: [`<span class="st-num">#${p.id}</span>`, `<span class="st-item-main">${esc(p.pair)}</span><span class="st-item-sub">${esc(p.owner)}</span>`, `<span class="st-item-chain">${chainTag(p.chain)}</span>`, hfShort(p), state(p.status)],
   details: [
     ["Health factor", p.hf === null ? (p.status === "no reading" ? "no reading yet" : "no debt at the last reading") : `${p.hf.toFixed(4)}, ${markOf(p)}`],
     ["Last reading", p.hfBlock ? `block ${p.hfBlock.toLocaleString("en-US")}${p.hfAtMs ? `, ${ago(p.hfAtMs)}` : ""}` : "—"],
@@ -150,7 +150,7 @@ function positionsPage(rec: Records, live: boolean) {
   return `<section class="st-panel st-sect st-list" data-list>
     ${head("POSITIONS", "Protected positions", "Every position registered with a Stead contract and its last health reading. An auction opens when a proven reading falls below 1.15.", live, rec.generated)}
     <div class="st-list-tools">${chainSelect(rec.positions)}</div>
-    ${list("st-items--positions", ["POSITION", "MARKET", "HEALTH", "STATUS"], rec.positions.map((p) => positionItem(p, rec.rescues)), "No position on this chain.")}
+    ${list("st-items--positions", ["POSITION", "MARKET", "CHAIN", "HEALTH", "STATUS"], rec.positions.map((p) => positionItem(p, rec.rescues)), "No position on this chain.")}
   </section>${posFlowDialogHtml()}`;
 }
 
@@ -187,8 +187,9 @@ function rescueItem(r: RescueRow, recorded: Recorded[]): Item {
     chain: r.chain,
     href: page ?? undefined,
     cells: [
-      `<span class="st-num">#${r.id}</span><span class="st-item-sub">${ago(r.openedAtMs)}</span><span class="st-item-chain">${chainTag(r.chain)}</span>`,
+      `<span class="st-num">#${r.id}</span><span class="st-item-sub">${ago(r.openedAtMs)}</span>`,
       `<span class="st-item-main">${amt(r.topUp)} ${esc(r.asset)}</span><span class="st-item-sub">${usd(r.topUpUsd)}</span>`,
+      `<span class="st-item-chain">${chainTag(r.chain)}</span>`,
       winnersShort(r.winners, range),
       state(r.state),
     ],
@@ -209,7 +210,7 @@ function rescuesPage(rec: Records, live: boolean, recorded: Recorded[]) {
   return `<section class="st-panel st-sect st-list" data-list>
     ${head("RESCUES", "Every rescue", "Each auction a Stead contract opened, newest first. Open one for its winners, premiums and links; recorded rescues have their own page.", live, rec.generated)}
     <div class="st-list-tools">${chainSelect(rec.rescues)}</div>
-    ${list("st-items--rescues", ["RESCUE", "TOP-UP", "WINNERS", "STATE"], rec.rescues.map((r) => rescueItem(r, recorded)), "No rescue on this chain.")}
+    ${list("st-items--rescues", ["RESCUE", "TOP-UP", "CHAIN", "WINNERS", "STATE"], rec.rescues.map((r) => rescueItem(r, recorded)), "No rescue on this chain.")}
   </section>`;
 }
 
@@ -303,7 +304,7 @@ function overviewPage(rec: Records, live: boolean, recorded: Recorded[]) {
   </section>
   <section class="st-panel st-sect st-list" data-list>
     <div class="st-sect-head"><div><div class="st-label">LATEST RESCUES</div><h2 class="st-panel-title">On Sepolia, newest first</h2></div><a class="st-textlink" href="#/rescues">Every rescue</a></div>
-    ${list("st-items--rescues", ["RESCUE", "TOP-UP", "WINNERS", "STATE"], real.slice(0, 5).map((r) => rescueItem(r, recorded)), "No rescue yet.", false)}
+    ${list("st-items--rescues", ["RESCUE", "TOP-UP", "CHAIN", "WINNERS", "STATE"], real.slice(0, 5).map((r) => rescueItem(r, recorded)), "No rescue yet.", false)}
   </section>`;
 }
 
