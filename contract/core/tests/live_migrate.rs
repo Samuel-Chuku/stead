@@ -20,6 +20,14 @@ fn live_state_migrates() {
     assert_eq!(new.watch, watch, "watch carried over");
     assert_eq!(new.claims, claims, "claims carried over");
     let again = borsh::to_vec(&(&new, &mpc)).unwrap();
+    // byte for byte: every stored field is carried over unchanged, and the only addition is the
+    // three new settings (market settings, home addresses, gateway allowances), each an empty map
+    let tail = borsh::to_vec(&mpc).unwrap();
+    let core_old = &bytes[..bytes.len() - tail.len()];
+    let mut want = core_old.to_vec();
+    want.extend_from_slice(&[0u8; 12]);
+    want.extend_from_slice(&tail);
+    assert_eq!(again, want, "new state = old state + three empty maps, nothing else changed");
     let (back, mpc2): (Stead, String) = borsh::from_slice(&again).unwrap();
     assert_eq!(mpc2, mpc);
     assert_eq!(back.stewards, new.stewards);

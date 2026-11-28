@@ -3,9 +3,10 @@
 import { type Address, type Hex } from "viem";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cfg, env, hasEnv, REPO, stewardAccount, type StewardName } from "./config.js";
+import { cfg, env, hasEnv, REAL_FUNDS, REPO, stewardAccount, type StewardName } from "./config.js";
 import { call, view, viewAt, viewReport, NEAR, TGAS } from "./near.js";
-import { wallet, write, ensureTokens, fundEth, poolAbi, erc20Abi, MAX, pub, price, balance } from "./fork.js";
+import { wallet, mpcHomeWallet, write, ensureTokens, fundEth, poolAbi, erc20Abi, MAX, pub, price, balance } from "./fork.js";
+import { deriveHome, mpcAccount } from "./mpcsign.js";
 import { strategies, undercut, payItsWay, rescueGasUsd, gasFloorBps, type AuctionView } from "./strategy.js";
 import { deliverViaIntents, sourceCapital, type Delivery } from "./intents.js";
 import { DEFAULTS, clamp, type RiskSettings } from "./risk.js";
@@ -66,7 +67,7 @@ export function expectedRepayUnits(x: { collBase: bigint; debtBase: bigint; owed
 export function settleGraceS(v: string | undefined, evm: string): number {
   const s = Number(v);
   if (v !== undefined && v !== "" && Number.isFinite(s) && s >= 0) return Math.min(s, 24 * 3600);
-  return evm === "ethereum" ? 1800 : 0;
+  return evm === "ethereum" || evm === "base" ? 1800 : 0;
 }
 
 /** Whether a claim holder starts the settlement now. Net HF under the early level: at once (the
@@ -89,6 +90,8 @@ export function takeoverDecision(x: { have: bigint; need: bigint; canSource: boo
 export class Steward {
   readonly account: string;
   readonly evm: ReturnType<typeof wallet>;
+  /** "key": a local EVM key signs; "mpc": NEAR MPC signs as this steward's NEAR account (its home address). */
+  readonly signer: "key" | "mpc";
   private seen = new Map<number, string>(); // rescue → last decision note (log once)
   private bid = new Set<number>();
   private supplied = new Set<string>();
@@ -133,9 +136,19 @@ export class Steward {
     const N = name.toUpperCase();
     const pick = (specific: string, generic: string) => (hasEnv(specific) ? env(specific) : hasEnv(generic) ? env(generic) : undefined);
     this.account = process.env.STEWARD_ACCOUNT || stewardAccount(name);
-    const key = pick(`STEWARD_${N}_EVM_KEY`, "STEWARD_EVM_KEY");
-    if (!key) throw new Error(`missing STEWARD_${N}_EVM_KEY or STEWARD_EVM_KEY in .env`);
-    this.evm = wallet(key as Hex);
+    // STEWARD_SIGNER=mpc: no EVM key. The steward's own NEAR account signs every EVM transaction
+    // through NEAR's MPC network; its wallet is its home address (STEWARD_<NAME>_HOME, re-derived
+    // from the MPC contract at start-up and refused if it differs).
+    this.signer = pick(`STEWARD_${N}_SIGNER`, "STEWARD_SIGNER") === "mpc" ? "mpc" : "key";
+    if (this.signer === "mpc") {
+      const home = pick(`STEWARD_${N}_HOME`, "STEWARD_HOME");
+      if (!home || !/^0x[0-9a-fA-F]{40}$/.test(home)) throw new Error(`STEWARD_SIGNER=mpc needs STEWARD_${N}_HOME (its home address: the MPC contract's derived_public_key for this NEAR account, path "stead-home")`);
+      this.evm = mpcHomeWallet(this.account, home as Address);
+    } else {
+      const key = pick(`STEWARD_${N}_EVM_KEY`, "STEWARD_EVM_KEY");
+      if (!key) throw new Error(`missing STEWARD_${N}_EVM_KEY or STEWARD_EVM_KEY in .env`);
+      this.evm = wallet(key as Hex);
+    }
     const cap = pick(`STEWARD_${N}_CAPACITY`, "STEWARD_CAPACITY");
     if (cap) this.capacity = Number(cap); // turned into units once the market's decimals are known
     // real NEAR Intents capital for a winning share (mainnet WETH only): STEWARD_<NAME>_INTENTS_WAIT_S
@@ -150,6 +163,10 @@ export class Steward {
   /** Joins the market on first start: `register_steward` with the storage deposit, paying out to
    *  this bot's EVM wallet. A steward the owner removed keeps settling its claims but never bids. */
   async ensureRegistered(): Promise<"steward" | "removed"> {
+    if (this.signer === "mpc") {
+      const derived = await deriveHome(this.account, mpcAccount(cfg.nearNetwork as "mainnet" | "testnet"));
+      if (derived.toLowerCase() !== this.evm.address.toLowerCase()) throw new Error(`home address mismatch: MPC derives ${derived} for ${this.account}, STEWARD_HOME is ${this.evm.address}`);
+    }
     const [, , stewards] = await view<[string, string[], string[], boolean]>("get_roles");
     if (stewards.includes(this.account)) {
       const payout = await view<string | null>("get_evm_payout", { account_id: this.account });
@@ -366,7 +383,7 @@ export class Steward {
    *  (an estimate, default $3: the NEAR side is cents). */
   private async gasIfWon(collateralUsd: number): Promise<number | undefined> {
     const a = await marketAssets();
-    if (cfg.evm !== "ethereum" || a.cSym !== "WETH") return undefined;
+    if (!REAL_FUNDS || a.cSym !== "WETH") return undefined;
     const allowance = (await pub.readContract({ address: a.collateral, abi: erc20Abi, functionName: "allowance", args: [this.evm.address, cfg.aave.pool] })) as bigint;
     return rescueGasUsd({ gasPriceWei: await pub.getGasPrice(), ethUsd: collateralUsd, needsApprove: allowance < MAX / 2n, nearUsd: Number(process.env.STEWARD_NEAR_USD ?? 3) });
   }
@@ -395,11 +412,12 @@ export class Steward {
       ltBps: market.lt_bps,
       debtBase: BigInt(pos.health.debt_base),
       earlyHf: params.early_settle_hf_bps / 10_000,
-      // never bid more than can actually be supplied: on Ethereum mainnet, a steward not opted in to
-      // NEAR Intents can only top up from the collateral its own wallet already holds
+      // never bid more than can actually be supplied: on Ethereum and Base (and Base Sepolia, which has
+      // no test-token faucet), a steward not opted in to NEAR Intents can only top up from the
+      // collateral its own wallet already holds
       capacityUnits: bidCapacity(
         this.capacityUnits ?? (this.capacity !== undefined ? units(this.capacity, (await marketAssets()).cDec) : undefined),
-        cfg.evm === "ethereum" && !this.intents ? await balance((await marketAssets()).collateral, this.evm.address) : undefined,
+        (REAL_FUNDS || cfg.evm === "base-sepolia") && !this.intents ? await balance((await marketAssets()).collateral, this.evm.address) : undefined,
       ),
       decimals: (await marketAssets()).cDec,
     };
@@ -569,7 +587,7 @@ export class Steward {
 
   async run(intervalMs = 2000) {
     this.running = true;
-    log(this.name, `${this.account} · ${cfg.contract} market ${cfg.marketId} · wallet ${short(this.evm.address)}`);
+    log(this.name, `${this.account} · ${cfg.contract} market ${cfg.marketId} · wallet ${short(this.evm.address)}${this.signer === "mpc" ? " (home address, signed by NEAR MPC, no EVM key)" : ""}`);
     while (this.running) {
       try {
         await this.ensureRegistered();

@@ -19,7 +19,12 @@ import { viewReport } from "./near.js";
 // margin, lowered to the market's own cap where that is smaller.
 // Ethereum mainnet: a 1 gwei ceiling (about 25× the base fee when measured) keeps the ETH each
 // position must hold up front small (gas limit × max fee); the limit is lowered to the market's cap.
-const GAS_BASE = cfg.evm === "sepolia"
+// Base and Base Sepolia: the base fee is ~0.005 gwei; a 0.1 gwei ceiling is ~20x that and keeps the
+// upfront ETH tiny (400k × 0.1 gwei = 0.00004 ETH). OP-stack chains also charge an L1 data fee from
+// the sender's balance on top (~1e-16 ETH measured on Base Sepolia), so positions hold a little more.
+const GAS_BASE = cfg.evm === "base" || cfg.evm === "base-sepolia"
+  ? { gas_limit: "450000", max_fee_per_gas: "100000000", max_priority_fee_per_gas: "1000000" }
+  : cfg.evm === "sepolia"
   ? { gas_limit: "600000", max_fee_per_gas: "2000000000", max_priority_fee_per_gas: "100000000" }
   : AAVE_BOOK === "ethereum" // real Ethereum, and the local copy that rehearses it (same profile, same upfront ETH)
     ? { gas_limit: "400000", max_fee_per_gas: "1000000000", max_priority_fee_per_gas: "10000000" }

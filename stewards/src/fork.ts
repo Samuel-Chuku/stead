@@ -9,6 +9,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { cfg, REPO } from "./config.js";
+import { mpcWallet, mpcSigner, mpcAccount } from "./mpcsign.js";
 
 export const fork = defineChain({
   id: cfg.chainId,
@@ -51,6 +52,11 @@ export function wallet(key: Hex): WalletClient & { address: Address } {
   const account = privateKeyToAccount(key);
   const w = createWalletClient({ account, chain: fork, transport: evmTransport() }); // local key signs; any RPC can broadcast
   return Object.assign(w, { address: account.address });
+}
+
+/** The same wallet, MPC-signed as `nearAccount` (its home address): no EVM private key. */
+export function mpcHomeWallet(nearAccount: string, address: Address): WalletClient & { address: Address } {
+  return mpcWallet(nearAccount, address, fork, evmTransport(), mpcSigner(mpcAccount(cfg.nearNetwork as "mainnet" | "testnet")));
 }
 
 /** Gas for a write: the estimate plus 30 %. Sending the bare estimate let an Aave supply on mainnet

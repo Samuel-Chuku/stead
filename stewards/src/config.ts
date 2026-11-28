@@ -18,13 +18,19 @@ function parseEnv(text: string): Record<string, string> {
 }
 
 const fileEnv = existsSync(ENV_FILE) ? parseEnv(readFileSync(ENV_FILE, "utf8")) : {};
-/** EVM side: "fork" (a local anvil copy), "sepolia" (testnet) or "ethereum" (mainnet, real funds). */
-const EVM = process.env.STEAD_EVM === "sepolia" ? "sepolia" : process.env.STEAD_EVM === "ethereum" ? "ethereum" : "fork";
-/** Which Aave deployment the EVM side talks to: Sepolia (default) or Ethereum (STEAD_AAVE=ethereum,
- *  always on Ethereum mainnet). */
-export const AAVE_BOOK = process.env.STEAD_AAVE === "ethereum" || EVM === "ethereum" ? "ethereum" : "sepolia";
+/** EVM side: "fork" (a local anvil copy), "sepolia" (testnet), "ethereum" (mainnet, real funds),
+ *  "base-sepolia" (testnet) or "base" (Base mainnet, real funds). */
+const EVMS = ["sepolia", "ethereum", "base-sepolia", "base"] as const;
+const EVM = (EVMS as readonly string[]).includes(process.env.STEAD_EVM ?? "") ? (process.env.STEAD_EVM as (typeof EVMS)[number]) : "fork";
+/** Which Aave deployment the EVM side talks to: Sepolia (default, and the local fork), Ethereum
+ *  (STEAD_AAVE=ethereum, or Ethereum mainnet), or the chain's own on Base and Base Sepolia. */
+export const AAVE_BOOK: "sepolia" | "ethereum" | "base" | "base-sepolia" =
+  EVM === "base" || EVM === "base-sepolia" ? EVM : process.env.STEAD_AAVE === "ethereum" || EVM === "ethereum" ? "ethereum" : "sepolia";
 if (EVM === "sepolia" && AAVE_BOOK === "ethereum") throw new Error("STEAD_EVM=sepolia with the Ethereum address book: pick one chain");
-const book = parseEnv(readFileSync(join(REPO, "fork", AAVE_BOOK === "ethereum" ? "addresses-ethereum.sh" : "addresses.sh"), "utf8"));
+const BOOK_FILE = { sepolia: "addresses.sh", ethereum: "addresses-ethereum.sh", base: "addresses-base.sh", "base-sepolia": "addresses-base-sepolia.sh" }[AAVE_BOOK];
+const book = parseEnv(readFileSync(join(REPO, "fork", BOOK_FILE), "utf8"));
+/** Chains where money is real (Ethereum and Base mainnet). */
+export const REAL_FUNDS = EVM === "ethereum" || EVM === "base";
 
 export function env(name: string, fallback?: string): string {
   const v = [process.env[name], fileEnv[name], fallback].find((x) => x !== undefined && x !== "");
@@ -64,15 +70,19 @@ export const cfg = {
   credentialsDir: (NEAR_NETWORK === "mainnet" ? join(homedir(), ".near-credentials", "mainnet") : env("NEAR_CREDENTIALS_DIR", join(homedir(), ".near-credentials", "testnet"))).replace(/^~/, homedir()),
   /** EVM side: "fork" (local anvil copy, TEMPORARY reporter), "sepolia" (real testnet, readings
    *  verified on OutLayer) or "ethereum" (mainnet, real funds). Set STEAD_EVM. */
-  evm: EVM as "fork" | "sepolia" | "ethereum",
+  evm: EVM as "fork" | "sepolia" | "ethereum" | "base-sepolia" | "base",
   /** A real public chain (blocks arrive on their own; RPC answers can lag), not the local copy. */
   realChain: EVM !== "fork",
   forkRpc: EVM === "sepolia"
     ? env("SEPOLIA_RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com")
     : EVM === "ethereum"
       ? env("MAINNET_RPC_URL", "https://ethereum-rpc.publicnode.com")
-      : env("FORK_RPC_URL", "http://127.0.0.1:8545"),
-  chainId: EVM === "sepolia" ? 11155111 : EVM === "ethereum" ? 1 : Number(env("FORK_CHAIN_ID", "31337")),
+      : EVM === "base"
+        ? env("BASE_RPC_URL", "https://mainnet.base.org")
+        : EVM === "base-sepolia"
+          ? env("BASE_SEPOLIA_RPC_URL", "https://sepolia.base.org")
+          : env("FORK_RPC_URL", "http://127.0.0.1:8545"),
+  chainId: { sepolia: 11155111, ethereum: 1, base: 8453, "base-sepolia": 84532, fork: 0 }[EVM] || Number(env("FORK_CHAIN_ID", "31337")),
   /** Real chains: more EVM RPCs tried in order when the first fails, one list per chain so a
    *  mainnet URL can never serve Sepolia (MAINNET_RPC_FALLBACK / SEPOLIA_RPC_FALLBACK, comma-separated).
    *  Ethereum mainnet defaults to public RPCs tested 2026-11-08. Reads and broadcasting an
@@ -81,7 +91,12 @@ export const cfg = {
     ? process.env.MAINNET_RPC_FALLBACK ?? fileEnv.MAINNET_RPC_FALLBACK ?? "https://eth.drpc.org,https://ethereum-rpc.publicnode.com,https://eth-mainnet.public.blastapi.io,https://rpc.mevblocker.io"
     : EVM === "sepolia"
       ? process.env.SEPOLIA_RPC_FALLBACK ?? fileEnv.SEPOLIA_RPC_FALLBACK ?? ""
-      : "")
+      : EVM === "base"
+        // public Base RPCs tested 2026-11-28 (headers agree; these also serve recent logs and proofs)
+        ? process.env.BASE_RPC_FALLBACK ?? fileEnv.BASE_RPC_FALLBACK ?? "https://base.gateway.tenderly.co,https://base.drpc.org,https://base-mainnet.public.blastapi.io,https://base-rpc.publicnode.com"
+        : EVM === "base-sepolia"
+          ? process.env.BASE_SEPOLIA_RPC_FALLBACK ?? fileEnv.BASE_SEPOLIA_RPC_FALLBACK ?? "https://base-sepolia-rpc.publicnode.com,https://84532.rpc.thirdweb.com,https://base-sepolia.drpc.org"
+          : "")
     .split(",")
     .map((u) => u.trim())
     .filter((u) => u && EVM !== "fork"),
@@ -95,6 +110,8 @@ export const cfg = {
     link: book.LINK as `0x${string}`,
     aLink: book.A_LINK as `0x${string}`,
     dai: book.DAI as `0x${string}`,
+    /** Aave's WETH gateway (Base and Base Sepolia books). */
+    wethGateway: book.AAVE_WETH_GATEWAY as `0x${string}` | undefined,
   },
   forkAdmin: book.FORK_ADMIN as `0x${string}`,
 };

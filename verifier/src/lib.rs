@@ -785,15 +785,55 @@ pub fn base_sepolia_config() -> Config {
     }
 }
 
+/// Base mainnet: Aave V3 Base Pool and AaveOracle (the oracle read from the Pool's AddressesProvider
+/// on chain, 2026-11-28); header voters and storage-proof sources each tested 2026-11-28 at head − 3
+/// (publicnode and 1rpc refuse proofs at that depth: votes only); escrow tokens WETH (the OP-stack
+/// predeploy, balances slot 3) and native USDC (slot 9). Prices by agreed `eth_call`; Aave 3.4+ math.
+pub fn base_config() -> Config {
+    Config {
+        chain_id: 8453,
+        header_rpcs: vec![
+            "https://mainnet.base.org".into(),
+            "https://base-rpc.publicnode.com".into(),
+            "https://base.drpc.org".into(),
+            "https://base.gateway.tenderly.co".into(),
+            "https://8453.rpc.thirdweb.com".into(),
+            "https://1rpc.io/base".into(),
+            "https://base-mainnet.public.blastapi.io".into(),
+        ],
+        proof_rpcs: vec![
+            "https://mainnet.base.org".into(),
+            "https://base.drpc.org".into(),
+            "https://base.gateway.tenderly.co".into(),
+            "https://8453.rpc.thirdweb.com".into(),
+            "https://base-mainnet.public.blastapi.io".into(),
+        ],
+        min_agree: 3,
+        depth: 3,
+        pool: "0xa238dd80c259a72e81d7e4664a9801593f98d1c5".into(),
+        oracle: "0x2cc0fc26ed4563a5ce5e8bdcfe1a2878676ae156".into(),
+        tokens: vec![
+            TokenSlot { address: "0x4200000000000000000000000000000000000006".into(), balances_slot: 3 },
+            TokenSlot { address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913".into(), balances_slot: 9 },
+        ],
+        keyed: None,
+        keyed_more: vec![],
+        price_by_call: true,
+        debt_round_up: true,
+        hf_from_sum: true,
+        coll_round_down: true,
+    }
+}
+
 /// The config for a request, chosen by the market's tokens (the contract names its collateral and
-/// debt): Ethereum mainnet or Base Sepolia when every reserve named is a token that chain's config
+/// debt): Ethereum mainnet, Base or Base Sepolia when every reserve named is a token that chain's config
 /// knows, else Sepolia. The contract still refuses a result whose `chain` isn't its market's.
 pub fn config_for(input: &Input) -> Config {
     let all_known = |c: &Config| match &input.reserves {
         Some(r) if !r.is_empty() => r.iter().all(|a| c.tokens.iter().any(|t| t.address.eq_ignore_ascii_case(a))),
         _ => false,
     };
-    for c in [mainnet_config(), base_sepolia_config()] {
+    for c in [mainnet_config(), base_config(), base_sepolia_config()] {
         if all_known(&c) {
             return c;
         }

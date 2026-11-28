@@ -67,7 +67,7 @@ export type ClaimRow = {
 export type StewardRow = { name: string; account: string; contracts: string[]; bids: number; wins: number; claimsOpen: number; claimsTotal: number; premiumUsd: number; lastWinAtMs: number | null };
 export type Records = { version: 1; generated: string; contracts: string[]; positions: PositionRow[]; rescues: RescueRow[]; claims: ClaimRow[]; stewards: StewardRow[] };
 
-const CHAIN: Record<number, string> = { 11155111: "Sepolia", 1: "Ethereum", 31337: "local fork" };
+const CHAIN: Record<number, string> = { 11155111: "Sepolia", 1: "Ethereum", 8453: "Base", 84532: "Base Sepolia", 31337: "local fork" };
 const TRIGGER = 1.15;
 const usd = (base: string | number | bigint) => Number(BigInt(base)) / 1e8;
 const nsToMs = (ns: string) => Number(BigInt(ns) / 1_000_000n);

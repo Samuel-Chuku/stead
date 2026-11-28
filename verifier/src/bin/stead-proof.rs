@@ -1,7 +1,7 @@
 //! OutLayer entry point: reads `{"position": "0x…", "block": null}` on stdin, prints the verified
 //! result (≤ 900 bytes of JSON) on stdout. The chain follows the market's tokens (Ethereum mainnet,
-//! Base Sepolia or Sepolia). RPC set: the public voters of that chain plus optional keyed ones from the secret:
-//! `MAINNET_RPC_URL` / `BASE_SEPOLIA_RPC_URL` / `SEPOLIA_RPC_URL`, several separated by commas (never printed).
+//! Base, Base Sepolia or Sepolia). RPC set: the public voters of that chain plus optional keyed ones from the secret:
+//! `MAINNET_RPC_URL` / `BASE_RPC_URL` / `BASE_SEPOLIA_RPC_URL` / `SEPOLIA_RPC_URL`, several separated by commas (never printed).
 fn main() {
     let mut s = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).expect("stdin");
@@ -12,6 +12,7 @@ fn main() {
     let mut cfg = stead_verifier::config_for(&input);
     let var = match cfg.chain_id {
         1 => "MAINNET_RPC_URL",
+        8453 => "BASE_RPC_URL",
         84532 => "BASE_SEPOLIA_RPC_URL",
         _ => "SEPOLIA_RPC_URL",
     };

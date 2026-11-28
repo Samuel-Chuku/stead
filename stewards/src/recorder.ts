@@ -33,6 +33,8 @@ export function recordingChains(contract: string, chainId: number): { nearNetwor
   const nearNetwork = contract.endsWith(".near") ? "mainnet" : "testnet";
   if (chainId === 1) return { nearNetwork, evmChain: "ethereum", label: `Real funds, recorded on NEAR ${nearNetwork} and Ethereum mainnet` };
   if (chainId === 11155111) return { nearNetwork, evmChain: "sepolia", label: `Recorded on NEAR ${nearNetwork} and Sepolia` };
+  if (chainId === 8453) return { nearNetwork, evmChain: "base", label: `Real funds, recorded on NEAR ${nearNetwork} and Base mainnet` };
+  if (chainId === 84532) return { nearNetwork, evmChain: "base-sepolia", label: `Recorded on NEAR ${nearNetwork} and Base Sepolia` };
   return { nearNetwork, evmChain: "fork", label: `Recorded on NEAR ${nearNetwork} and a local Sepolia fork (unverified)` };
 }
 
