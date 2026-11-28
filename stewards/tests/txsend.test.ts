@@ -70,7 +70,7 @@ describe("sending a signed NEAR transaction through flaky RPCs", () => {
   });
 
   it("knows a gateway error from a refusal", () => {
-    for (const m of ["Bad Gateway", "Error 502", "503 Service Unavailable", "Unknown RPC error", "fetch failed", "Too Many Requests"]) expect(isTransient(new Error(m))).toBe(true);
+    for (const m of ["Bad Gateway", "Error 502", "503 Service Unavailable", "Unknown RPC error", "fetch failed", "Too Many Requests", "Internal server error", "Server responded with 500"]) expect(isTransient(new Error(m))).toBe(true);
     for (const m of ["Smart contract panicked: x", "InvalidNonceError", "Exceeded the prepaid gas"]) expect(isTransient(new Error(m))).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 // Sending one signed NEAR transaction through flaky RPC gateways without ever applying it twice.
 //
-// A keyed RPC sometimes answers a transaction with 502/503/504 or a response near-api-js can't parse
+// An RPC sometimes answers a transaction with 500/502/503/504 (a free node answers a slow one with
+// "Internal server error" after forwarding it) or a response near-api-js can't parse
 // ("Unknown RPC error"): the node may or may not have forwarded it. Signing again would make a second,
 // different transaction (new nonce), so a retry could pay twice. Instead the SAME signed bytes are
 // resent, to the transaction RPC and then the fallbacks: the chain applies a given signed
@@ -17,7 +18,7 @@ export interface TxNode {
 const text = (e: unknown) => `${(e as Error)?.name ?? ""} ${(e as Error)?.message ?? e}`;
 /** The node may not have taken the transaction: worth resending the same bytes. */
 export const isTransient = (e: unknown) =>
-  /\b50[234]\b|Bad Gateway|Service Unavailable|Gateway Time-?out|Unknown RPC error|fetch failed|ECONNRESET|ETIMEDOUT|socket hang up|TIMEOUT_ERROR|timed? ?out|-429|Rate limits exceeded|Too Many Requests/i.test(text(e));
+  /\b50[0234]\b|Internal server error|Bad Gateway|Service Unavailable|Gateway Time-?out|Unknown RPC error|fetch failed|ECONNRESET|ETIMEDOUT|socket hang up|TIMEOUT_ERROR|timed? ?out|-429|Rate limits exceeded|Too Many Requests/i.test(text(e));
 export const isNonceUsed = (e: unknown) => /InvalidNonce|nonce.*(used|too (small|low))|Nonce .* must be larger/i.test(text(e));
 
 /** The transaction's hash: base58 of sha256 over its borsh encoding (what explorers show). */
