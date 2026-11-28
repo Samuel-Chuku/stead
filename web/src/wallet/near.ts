@@ -142,3 +142,37 @@ export async function steadCall(method: string, args: object, gasTgas = 150n): P
     actions: [{ type: "FunctionCall", params: { methodName: method, args, gas: (gasTgas * 1_000_000_000_000n).toString(), deposit: "0" } }],
   } as any);
 }
+
+/** Call any contract from the connected wallet (e.g. the MPC signer, a token's ft_transfer). Returns
+ *  the wallet's transaction outcome; `nearResult` reads the call's return value from it (or by hash). */
+export async function nearCall(receiverId: string, method: string, args: object, gasTgas = 150n, depositYocto = 0n): Promise<any> {
+  const c = await load();
+  const w = await c.wallet();
+  return w.signAndSendTransaction({
+    receiverId,
+    actions: [{ type: "FunctionCall", params: { methodName: method, args, gas: (gasTgas * 1_000_000_000_000n).toString(), deposit: depositYocto.toString() } }],
+  } as any);
+}
+
+/** Send NEAR from the connected wallet (a plain transfer). */
+export async function nearTransfer(receiverId: string, yocto: bigint): Promise<any> {
+  const c = await load();
+  const w = await c.wallet();
+  return w.signAndSendTransaction({ receiverId, actions: [{ type: "Transfer", params: { deposit: yocto.toString() } }] } as any);
+}
+
+/** A transaction's hash from whatever the wallet returned (an outcome, or just the hash). */
+export function outcomeHash(o: any): string | null {
+  return o?.transaction?.hash ?? o?.transaction_outcome?.id ?? (typeof o === "string" ? o : null);
+}
+
+/** Several function calls on one contract in one transaction (one wallet confirmation), e.g. a token's
+ *  storage_deposit then ft_transfer. Each: [method, args, gas Tgas, deposit yocto]. */
+export async function nearCallMany(receiverId: string, calls: [string, object, bigint, bigint][]): Promise<any> {
+  const c = await load();
+  const w = await c.wallet();
+  return w.signAndSendTransaction({
+    receiverId,
+    actions: calls.map(([methodName, args, gasTgas, deposit]) => ({ type: "FunctionCall", params: { methodName, args, gas: (gasTgas * 1_000_000_000_000n).toString(), deposit: deposit.toString() } })),
+  } as any);
+}

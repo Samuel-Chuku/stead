@@ -4,9 +4,11 @@
 // close_auction call, a top-up the steward's supply on Ethereum, a proof the verified read, a claim
 // the NEAR transaction that minted it, a buy-back the borrower's transfer and its proof, a payout the
 // contract's pay call and the Ethereum transfer. Pure: the page fetches the recording.
+import { EXPLORER_HOSTS } from "../../../stewards/src/chains";
 import type { FlowStep } from "./net";
 
-export type TxLink = { href: string; label: "NearBlocks" | "Etherscan"; ref: string };
+/** `label` is the explorer's name (NearBlocks, Etherscan, Basescan, …: chains.ts). */
+export type TxLink = { href: string; label: string; ref: string };
 type Evidence = { chain?: string; tx?: string; url?: string };
 export type RecEvent = {
   kind: string;
@@ -82,8 +84,7 @@ export const RECORDINGS: { contract: string; rescueId: number; file: string }[] 
 ];
 export const recordingFile = (contract: string, id: number) => RECORDINGS.find((r) => r.contract === contract && r.rescueId === id)?.file ?? null;
 
-const HOSTS: Record<string, TxLink["label"]> = { "nearblocks.io": "NearBlocks", "testnet.nearblocks.io": "NearBlocks", "etherscan.io": "Etherscan", "sepolia.etherscan.io": "Etherscan" };
-/** An evidence link, only to the two explorers (a local-copy event has none). */
+/** An evidence link, only to the explorers in chains.ts (a local-copy event has none). */
 export function txLink(e: Evidence | undefined): TxLink | null {
   if (!e?.url || !e.tx) return null;
   let host: string;
@@ -94,7 +95,7 @@ export function txLink(e: Evidence | undefined): TxLink | null {
   } catch {
     return null;
   }
-  const label = HOSTS[host];
+  const label = EXPLORER_HOSTS[host];
   return label ? { href: e.url, label, ref: e.tx } : null;
 }
 

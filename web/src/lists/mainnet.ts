@@ -4,6 +4,7 @@
 // and the result is kept for a few minutes in memory.
 import { buildRecords, fetchContract, linkRecords, type Records } from "../../../stewards/src/records";
 import { NETS } from "../own/net";
+import { knownSymbol } from "../../../stewards/src/chains";
 import { view } from "../mainnet/chainlist";
 import { feedRecordings, loadRecording } from "../own/flowlinks";
 import { contractSnapshot } from "../own/snapshot";
@@ -36,12 +37,14 @@ export function chooseNet(n: ListNet) {
   if (n === "mainnet") u.searchParams.set("net", "mainnet");
   else u.searchParams.delete("net");
   history.replaceState(null, "", u);
-  for (const el of document.querySelectorAll<HTMLElement>('[data-status="network"]')) el.textContent = n === "mainnet" ? "Ethereum" : "Sepolia";
+  for (const el of document.querySelectorAll<HTMLElement>('[data-status="network"]')) el.textContent = n === "mainnet" ? "Mainnet" : "Testnet";
   dispatchEvent(new CustomEvent("stead:net", { detail: n })); // the sidebar's readings and stewards follow
 }
 
-/** Token symbols for the mainnet market, from the app's verified addresses (no extra chain read). */
+/** Token symbols for the mainnet markets (Ethereum and Base), from verified addresses (no extra chain read). */
 export function symbolOf(address: string): string {
+  const k = knownSymbol(address);
+  if (k) return k;
   const m = NETS.mainnet;
   for (const t of [m.collateral, m.debt]) if (t.address.toLowerCase() === address.toLowerCase()) return t.symbol;
   return address.slice(0, 8);

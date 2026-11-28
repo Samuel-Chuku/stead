@@ -4,13 +4,15 @@
 // position's address. Output = the events the live board replays, every one carrying the
 // transaction it came from. Nothing is estimated except BIDDING, a display cue placed 1.4 s
 // before each real bid and marked `derived`.
+import { chainByKey, txUrl } from "./chains.js";
 
 export type StewardId = "patient" | "hedged" | "pool" | "deep" | "swift";
 export const STEWARDS: StewardId[] = ["patient", "hedged", "pool", "deep", "swift"];
 
 export type Evidence = {
   mark: "proven" | "reported" | "unverified";
-  chain: "near-testnet" | "sepolia" | "near-mainnet" | "ethereum";
+  /** "near-testnet" / "near-mainnet", or an EVM chain key from chains.ts ("sepolia", "ethereum", "base", …). */
+  chain: string;
   tx: string;
   url: string;
   block?: number; // EVM block a proven reading or transfer refers to
@@ -129,9 +131,10 @@ function nearEv(net: "testnet" | "mainnet", tx: string, extra: Partial<Evidence>
   const host = net === "testnet" ? "testnet.nearblocks.io" : "nearblocks.io";
   return { mark, chain: net === "testnet" ? "near-testnet" : "near-mainnet", tx, url: `https://${host}/txns/${tx}`, ...extra };
 }
+/** An EVM transaction's evidence, linked to its own chain's explorer (chains.ts); the local fork has none. */
 function evmEv(chain: string, tx: string, block: number): Evidence {
-  const host = chain === "sepolia" ? "sepolia.etherscan.io" : "etherscan.io";
-  return { mark: "proven", chain: chain === "sepolia" ? "sepolia" : "ethereum", tx, url: `https://${host}/tx/${tx}`, block };
+  const c = chainByKey(chain) ?? chainByKey("ethereum")!;
+  return { mark: "proven", chain: c.key, tx, url: txUrl(c, tx) ?? "", block };
 }
 
 export function buildLog(inp: Inputs): RescueLog {

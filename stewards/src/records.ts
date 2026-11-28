@@ -1,6 +1,7 @@
 // The list pages' data (positions, rescues, claims, stewards), built from the contracts' own
 // records: get_position, get_rescues, get_claim, get_roles, get_market. Read-only. `buildRecords`
 // is pure (tested offline); `fetchRecords` reads the views through any view function.
+import { chainName } from "./chains.js";
 import type { Claim, Position, Rescue } from "./types.js";
 
 export type MarketRec = { id: number; chainId: number; collateral: string; debt: string; cDec: number; dDec: number; cSym: string; dSym: string };
@@ -67,7 +68,7 @@ export type ClaimRow = {
 export type StewardRow = { name: string; account: string; contracts: string[]; bids: number; wins: number; claimsOpen: number; claimsTotal: number; premiumUsd: number; lastWinAtMs: number | null };
 export type Records = { version: 1; generated: string; contracts: string[]; positions: PositionRow[]; rescues: RescueRow[]; claims: ClaimRow[]; stewards: StewardRow[] };
 
-const CHAIN: Record<number, string> = { 11155111: "Sepolia", 1: "Ethereum", 8453: "Base", 84532: "Base Sepolia", 31337: "local fork" };
+// each market's chain by its id (chains.ts): a Base record is never labelled Ethereum
 const TRIGGER = 1.15;
 const usd = (base: string | number | bigint) => Number(BigInt(base)) / 1e8;
 const nsToMs = (ns: string) => Number(BigInt(ns) / 1_000_000n);
@@ -107,7 +108,7 @@ export function buildRecords(all: RawContract[], now = new Date()): Records {
         id: p.id,
         owner: p.owner,
         pair: m ? `${m.cSym}/${m.dSym}` : `market ${p.market_id}`,
-        chain: m ? (CHAIN[m.chainId] ?? `chain ${m.chainId}`) : "?",
+        chain: m ? chainName(m.chainId) : "?",
         hf: hf !== null && hf > 1e6 ? null : hf, // no debt: Aave reports the max value
         hfBlock: h?.block ?? null,
         hfSource: h?.source ?? null,
@@ -128,7 +129,7 @@ export function buildRecords(all: RawContract[], now = new Date()): Records {
         id: r.id,
         positionId: r.position_id,
         pair: m ? `${m.cSym}/${m.dSym}` : "?",
-        chain: m ? (CHAIN[m.chainId] ?? `chain ${m.chainId}`) : "?",
+        chain: m ? chainName(m.chainId) : "?",
         state: r.state,
         openedAtMs: nsToMs(r.opened_at),
         topUp: m ? units(r.topup_units, m.cDec) : r.topup_units,

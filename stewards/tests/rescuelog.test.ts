@@ -152,3 +152,17 @@ describe("a batched settlement: one withdraw, then one transfer per payout", () 
     expect(legs).toHaveLength(raw.rescue.settlement!.legs.length);
   });
 });
+
+describe("evidence links follow the market's chain", () => {
+  it("a Base rescue's EVM evidence links to Basescan, never Etherscan", () => {
+    const base = buildLog({ ...raw, evmChain: "base" });
+    const evm = base.events.map((e: any) => e.evidence).filter((v: any) => v && v.chain !== "near-testnet" && v.chain !== "near-mainnet");
+    expect(evm.length).toBeGreaterThan(0);
+    for (const v of evm) {
+      expect(v.chain).toBe("base");
+      expect(v.url.startsWith("https://basescan.org/tx/")).toBe(true);
+    }
+    const sep = buildLog({ ...raw, evmChain: "sepolia" }).events.map((e: any) => e.evidence).filter((v: any) => v?.chain === "sepolia");
+    expect(sep.every((v: any) => v.url.startsWith("https://sepolia.etherscan.io/tx/"))).toBe(true);
+  });
+});

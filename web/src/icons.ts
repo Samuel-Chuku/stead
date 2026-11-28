@@ -18,6 +18,20 @@ const paths = {
   // chain marks for the chain filters, simplified to the same 16px stroke style
   near: "M3.5 13.5v-11l9 11v-11",
   ethereum: "M8 1.5 3.6 8.3 8 10.9l4.4-2.6zM3.6 9.6 8 14.5l4.4-4.9L8 12.2z",
+  // Base: the disc with its left bar
+  base: "M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM1.5 8h7.5",
+  // Arbitrum: the hexagon with its two strokes
+  arbitrum: "M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5zM5.4 11.2 8.4 4.6M8.2 11.2l2.6-5.6",
+  // Optimism: the two letters
+  optimism: "M5 5.2a2.6 2.8 0 1 1 0 5.6 2.6 2.8 0 0 1 0-5.6zM10 10.8V5.2h1.9a1.7 1.7 0 0 1 0 3.4H10",
+  // BNB Chain: the centre square and its four diamonds
+  bsc: "M8 1.8l1.8 1.8L8 5.4 6.2 3.6zM3.6 6.2l1.8 1.8-1.8 1.8L1.8 8zM12.4 6.2 14.2 8l-1.8 1.8L10.6 8zM8 10.6l1.8 1.8L8 14.2l-1.8-1.8zM8 6.6 9.4 8 8 9.4 6.6 8z",
+  // Polygon: two linked hexagons
+  polygon: "M1.8 6.2 4.6 4.6l2.8 1.6v3.2L4.6 11 1.8 9.4zM8.6 6.6l2.8-1.6 2.8 1.6v3.2L11.4 11.4 8.6 9.8",
+  // Avalanche: the peak and its small step
+  avalanche: "M7 2.5 1.5 13h4.3L8.3 8.4zM10.3 7.2 14.5 13h-6z",
+  // Gnosis: the disc with two eyes
+  gnosis: "M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM5.6 6.4a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8zM10.4 6.4a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8z",
 } as const;
 
 export type IconName = keyof typeof paths;

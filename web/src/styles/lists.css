@@ -366,3 +366,7 @@
 .st-mn-trail > .st-mn-runs { border: 0; margin: 0; }
 @media (max-width: 640px) { .st-mn-trail-d { display: none; } }
 .st-mn-trail[open] > summary .st-item-caret { transform: rotate(225deg); margin-top: 4px; }
+
+/* a record's chain beside its number: the chain's ink mark and name */
+.st-chaintag { display: inline-flex; align-items: center; gap: 4px; }
+.st-chaintag svg { flex: none; }

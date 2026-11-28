@@ -85,13 +85,14 @@ function setBoardMode(m: BoardMode) {
   fill("live");
 }
 
-type Route = "overview" | "how" | "live" | "try" | "mainnet" | "rescues" | "positions" | "stewards" | "claims" | "proofs";
+type Route = "overview" | "how" | "live" | "try" | "borrow" | "mainnet" | "rescues" | "positions" | "stewards" | "claims" | "proofs";
 
 const NAV: { id: Route; label: string; icon: IconName }[] = [
   { id: "overview", label: "Overview", icon: "overview" },
   { id: "how", label: "How it works", icon: "proofs" },
   { id: "live", label: "Live auctions", icon: "live" },
   { id: "try", label: "Protect a position", icon: "rescues" },
+  { id: "borrow", label: "Borrow from NEAR", icon: "near" },
   { id: "mainnet", label: "On mainnet", icon: "ethereum" },
   { id: "rescues", label: "Rescues", icon: "rescues" },
   { id: "positions", label: "Positions", icon: "positions" },
@@ -106,6 +107,7 @@ const PAGES: Record<Route, { label: string; title: string; body: string }> = {
   live: { label: "LIVE AUCTIONS", title: "Live auctions", body: "The live board replays a recorded rescue from its event log: annunciator, health gauge, flip clock, bid ladder, stewards and journal. It is the next step." },
   mainnet: { label: "MAINNET", title: "On mainnet", body: "" },
   try: { label: "PROTECT AN AAVE POSITION", title: "Protect an Aave position", body: "" },
+  borrow: { label: "BORROW FROM NEAR", title: "Borrow from NEAR", body: "" },
   how: { label: "HOW IT WORKS", title: "How it works", body: "" },
   rescues: { label: "RESCUES", title: "Rescues", body: "Each rescue with its timeline, cost chart, auction results, claims and proofs." },
   positions: { label: "POSITIONS", title: "Positions", body: "Protected positions and their health factors, each with its evidence mark." },
@@ -149,7 +151,9 @@ function navItems(active: Route): string {
 }
 
 /** The status card's network: the mainnet position page (?net=mainnet#/try) runs on Ethereum; every other page shows Sepolia. */
-const networkName = (r: Route) => (r === "mainnet" || new URLSearchParams(location.search).get("net") === "mainnet" ? "Ethereum" : "Sepolia");
+// mainnet now spans Ethereum and Base, so the sidebar names the network, not one chain
+const isMainnetRoute = (r: Route) => r === "mainnet" || new URLSearchParams(location.search).get("net") === "mainnet";
+const networkName = (r: Route) => (isMainnetRoute(r) ? "Mainnet" : "Testnet");
 
 function sidebarBody(active: Route, inDrawer: boolean): string {
   const t = currentTheme();
@@ -304,6 +308,17 @@ function fill(r: Route) {
     void import("./own/polyfill")
       .then(() => import("./own/page"))
       .then((m) => (gone ? undefined : (stop = m.mountOwn(content))));
+  } else if (r === "borrow") {
+    content.innerHTML = `<section class="st-panel st-page" aria-busy="true"><div class="st-label">BORROW FROM NEAR</div><p class="st-empty">Loading the wallet tools…</p></section>`;
+    let stop = () => {};
+    let gone = false;
+    unmount = () => {
+      gone = true;
+      stop();
+    };
+    void import("./own/polyfill")
+      .then(() => import("./borrow/page"))
+      .then((m) => (gone ? undefined : (stop = m.mountBorrow(content))));
   } else if (r === "mainnet") {
     unmount = mountMainnet(content);
   } else if (r === "proofs") {
@@ -348,7 +363,7 @@ function render() {
 
 /** The sidebar's status card, from the contracts' records: how Sepolia readings are proven and how many stewards are registered. */
 function fillStatus(force?: "mainnet" | "testnet") {
-  const isMain = force ? force === "mainnet" : networkName(route()) === "Ethereum";
+  const isMain = force ? force === "mainnet" : isMainnetRoute(route());
   if (isMain) {
     // mainnet: the stewards registered on app.usestead.near and how its positions' readings are proven
     const put = (k: string, v: string) => document.querySelectorAll<HTMLElement>(`[data-status="${k}"]`).forEach((el) => (el.textContent = v));

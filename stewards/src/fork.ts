@@ -65,9 +65,10 @@ export function mpcHomeWallet(nearAccount: string, address: Address): WalletClie
 export const withHeadroom = (estimate: bigint) => (estimate * 13n) / 10n;
 
 /** Send a contract write and wait for its receipt; returns the tx hash. */
-export async function write(w: WalletClient, address: Address, abi: any, functionName: string, args: unknown[], onSent?: (hash: Hex) => void): Promise<Hex> {
-  const est = await pub.estimateContractGas({ address, abi, functionName, args, account: w.account! } as any);
-  const hash = await w.writeContract({ address, abi, functionName, args, account: w.account!, chain: fork, gas: withHeadroom(est) } as any);
+export async function write(w: WalletClient, address: Address, abi: any, functionName: string, args: unknown[], onSent?: (hash: Hex) => void, value?: bigint): Promise<Hex> {
+  const v = value ? { value } : {}; // ETH sent with the call (e.g. Aave's gateway depositETH)
+  const est = await pub.estimateContractGas({ address, abi, functionName, args, account: w.account!, ...v } as any);
+  const hash = await w.writeContract({ address, abi, functionName, args, account: w.account!, chain: fork, gas: withHeadroom(est), ...v } as any);
   onSent?.(hash);
   const r = await pub.waitForTransactionReceipt({ hash });
   if (r.status !== "success") throw new Error(`${functionName} reverted (${hash})`);

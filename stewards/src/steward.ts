@@ -8,7 +8,8 @@ import { call, view, viewAt, viewReport, NEAR, TGAS } from "./near.js";
 import { wallet, mpcHomeWallet, write, ensureTokens, fundEth, poolAbi, erc20Abi, MAX, pub, price, balance } from "./fork.js";
 import { deriveHome, mpcAccount } from "./mpcsign.js";
 import { strategies, undercut, payItsWay, rescueGasUsd, gasFloorBps, type AuctionView } from "./strategy.js";
-import { deliverViaIntents, sourceCapital, type Delivery } from "./intents.js";
+import { deliverViaIntents, sourceCapital, NATIVE_ETH_ASSET, type Delivery } from "./intents.js";
+import { parseAbi } from "viem";
 import { DEFAULTS, clamp, type RiskSettings } from "./risk.js";
 import { marketAssets, units } from "./market.js";
 import { FINAL, RescueCursor, pollDelay } from "./rescues.js";
@@ -113,6 +114,10 @@ export class Steward {
    *  its share is bought with USDC on NEAR and delivered as ETH, which it wraps. If delivery isn't
    *  confirmed within `maxWaitMs`, it tops up from its own WETH (it must hold enough anyway). */
   intents?: { maxWaitMs: number };
+  /** STEWARD_<NAME>_TOPUP_FROM_ETH=true: on a verified market with Aave's gateway, top up from the
+   *  steward's own ETH through the gateway (no WETH held, no wrap): the same transaction an Intents
+   *  delivery ends with, so it can be run where Intents has no testnet. */
+  readonly topupFromEth: boolean;
   /** The late buy-back grace after a claim's window before this steward settles (seconds). */
   graceS: number;
   /** Every Intents outcome, for the run's evidence (the solver's delivery is not from our addresses). */
@@ -154,6 +159,7 @@ export class Steward {
     // real NEAR Intents capital for a winning share (mainnet WETH only): STEWARD_<NAME>_INTENTS_WAIT_S
     // seconds to wait for delivery before topping up from its own WETH
     this.intents = intentsFrom(pick(`STEWARD_${N}_INTENTS_WAIT_S`, "STEWARD_INTENTS_WAIT_S"));
+    this.topupFromEth = pick(`STEWARD_${N}_TOPUP_FROM_ETH`, "STEWARD_TOPUP_FROM_ETH") === "true";
     this.graceS = settleGraceS(pick(`STEWARD_${N}_SETTLE_GRACE_S`, "STEWARD_SETTLE_GRACE_S"), cfg.evm);
     this.lastAi = lastAiAsk(name);
     const own = process.env.STEWARD_SETTINGS;
@@ -417,7 +423,11 @@ export class Steward {
       // collateral its own wallet already holds
       capacityUnits: bidCapacity(
         this.capacityUnits ?? (this.capacity !== undefined ? units(this.capacity, (await marketAssets()).cDec) : undefined),
-        (REAL_FUNDS || cfg.evm === "base-sepolia") && !this.intents ? await balance((await marketAssets()).collateral, this.evm.address) : undefined,
+        (REAL_FUNDS || cfg.evm === "base-sepolia") && !this.intents
+          ? this.topupFromEth
+            ? ((e) => (e > 2_000_000_000_000_000n ? e - 2_000_000_000_000_000n : 0n))(await pub.getBalance({ address: this.evm.address })) // its ETH, less 0.002 for gas
+            : await balance((await marketAssets()).collateral, this.evm.address)
+          : undefined,
       ),
       decimals: (await marketAssets()).cDec,
     };
@@ -448,14 +458,19 @@ export class Steward {
 
   /** Buy the share through NEAR Intents and wrap it; any outcome but a confirmed delivery falls back to
    *  the WETH already held. Time left for the top-up itself is protected: at least 45 s. */
-  private async capitalViaIntents(weth: Address, share: bigint, r: Rescue) {
+  private async capitalViaIntents(weth: Address, share: bigint, r: Rescue, opts: { wrap: boolean } = { wrap: true }): Promise<boolean> {
     const leftMs = Number((BigInt(r.topup_deadline) - nowNs()) / 1_000_000n) - 45_000;
     const budget = Math.min(this.intents!.maxWaitMs, leftMs);
     if (budget < 15_000) {
       log(this.name, `capital: too little time left for NEAR Intents (${Math.round(leftMs / 1000)} s): own WETH`);
-      return;
+      return false;
     }
-    log(this.name, `capital: buying ${fmt(share, 18, 6)} ETH with USDC on NEAR through NEAR Intents (real, mainnet), waiting up to ${Math.round(budget / 1000)} s`);
+    const dest = NATIVE_ETH_ASSET[cfg.chainId];
+    if (!dest) {
+      log(this.name, `capital: NEAR Intents has no ETH route to chain ${cfg.chainId}: own WETH`);
+      return false;
+    }
+    log(this.name, `capital: buying ${fmt(share, 18, 6)} ETH on ${cfg.evm} with USDC on NEAR through NEAR Intents (real, mainnet), waiting up to ${Math.round(budget / 1000)} s`);
     const d = await deliverViaIntents(
       {
         fetch,
@@ -468,22 +483,36 @@ export class Steward {
       this.evm.address,
       this.account,
       budget,
+      dest,
     );
     this.onIntents?.(d);
     const q = d.quote ? ` (${Number(d.quote.amountIn) / 1e6} USDC quoted, ${d.quote.costBps.toFixed(0)} bps, ~${d.quote.seconds} s)` : "";
     if (d.status !== "SUCCESS") {
       log(this.name, `capital: NEAR Intents ${d.status.toLowerCase()}: ${d.note}${q}; topping up from its own WETH`);
-      return;
+      return false;
     }
     log(this.name, `capital: NEAR Intents delivered ${fmt(share, 18, 6)} ETH${q}: ${d.deliveryTxs.map((h) => short(h)).join(" ")}`);
     const eth = await pub.getBalance({ address: this.evm.address });
     if (eth < share) {
       log(this.name, `capital: delivered ETH not visible yet (${fmt(eth, 18, 6)}): own WETH`);
-      return;
+      return false;
     }
+    if (!opts.wrap) return true; // supplied as ETH through Aave's gateway by the caller
     const h = await this.evm.writeContract({ address: weth, abi: WETH_ABI, functionName: "deposit", args: [], value: share, account: this.evm.account!, chain: this.evm.chain } as any);
     const rc = await pub.waitForTransactionReceipt({ hash: h });
     log(this.name, `capital: wrapped ${fmt(share, 18, 6)} ETH into WETH (${short(h)})${rc.status === "success" ? "" : " REVERTED: own WETH"}`);
+    return rc.status === "success";
+  }
+
+  /** Whether this market's top-ups are decided by verified proofs (read once). A gateway supply's
+   *  `Supply.user` is the gateway, so only a proof (collateral rose) can credit it, never the reporter. */
+  private verifiedMarket?: boolean;
+  private async marketVerified(): Promise<boolean> {
+    if (this.verifiedMarket === undefined) {
+      const v = await view<{ markets: number[] } | null>("get_verify_config").catch(() => null);
+      this.verifiedMarket = !!v?.markets?.includes(cfg.marketId);
+    }
+    return this.verifiedMarket;
   }
 
   private async onTopUp(r: Rescue) {
@@ -499,14 +528,28 @@ export class Steward {
     let sent = false;
     try {
       const a = await marketAssets();
-      if (this.intents && cfg.evm === "ethereum" && cfg.nearNetwork === "mainnet" && a.cSym === "WETH") await this.capitalViaIntents(a.collateral, BigInt(m.share_units), r);
-      else await sourceCapital(this.name, this.evm, a.collateral, a.cSym, BigInt(m.share_units), a.cDec);
-      await this.approveOnce(a.collateral);
-      const tx = await write(this.evm, cfg.aave.pool, poolAbi, "supply", [a.collateral, BigInt(m.share_units), pos.evm_address, 0], () => {
-        sent = true;
-        this.toppedUp.add(r.id);
-      });
-      log(this.name, `won rescue ${r.id}: supplied ${fmt(BigInt(m.share_units), a.cDec)} ${a.cSym} onBehalfOf the position (${cfg.evm} ${short(tx)})`);
+      const share = BigInt(m.share_units);
+      const gatewayOk = a.cSym === "WETH" && !!cfg.aave.wethGateway && (await this.marketVerified());
+      const viaGateway = (intentsCapitalOn(cfg.evm, cfg.nearNetwork, a.cSym, !!this.intents) || this.topupFromEth) && gatewayOk;
+      let tx: Hex;
+      let usedGateway = false;
+      const ethReady = this.topupFromEth && gatewayOk ? (await pub.getBalance({ address: this.evm.address })) >= share + 300_000n * (await pub.getGasPrice()) * 2n : false;
+      if ((ethReady || (intentsCapitalOn(cfg.evm, cfg.nearNetwork, a.cSym, !!this.intents) && (await this.capitalViaIntents(a.collateral, share, r, { wrap: !viaGateway })))) && viaGateway) {
+        // the delivered ETH goes straight in through Aave's gateway, on behalf of the position
+        usedGateway = true;
+        tx = await write(this.evm, cfg.aave.wethGateway!, GATEWAY_ABI, "depositETH", [cfg.aave.pool, pos.evm_address, 0], () => {
+          sent = true;
+          this.toppedUp.add(r.id);
+        }, share);
+      } else {
+        if (!intentsCapitalOn(cfg.evm, cfg.nearNetwork, a.cSym, !!this.intents)) await sourceCapital(this.name, this.evm, a.collateral, a.cSym, share, a.cDec);
+        await this.approveOnce(a.collateral);
+        tx = await write(this.evm, cfg.aave.pool, poolAbi, "supply", [a.collateral, share, pos.evm_address, 0], () => {
+          sent = true;
+          this.toppedUp.add(r.id);
+        });
+      }
+      log(this.name, `won rescue ${r.id}: supplied ${fmt(BigInt(m.share_units), a.cDec)} ${usedGateway ? "ETH through Aave's gateway" : a.cSym} onBehalfOf the position (${cfg.evm} ${short(tx)})`);
       this.onAction?.("top-up", tx);
     } catch (e) {
       // Nothing broadcast (e.g. a load-balanced RPC node that hasn't seen our approve yet): the next
@@ -647,4 +690,10 @@ export function intentsFrom(v: string | undefined): { maxWaitMs: number } | unde
   const s = Number(v);
   if (!v || !Number.isFinite(s) || s <= 0) return undefined;
   return { maxWaitMs: Math.min(600, s) * 1000 };
+}
+
+const GATEWAY_ABI = parseAbi(["function depositETH(address pool, address onBehalfOf, uint16 referralCode) payable"]);
+/** Real NEAR Intents capital: Ethereum or Base mainnet (with NEAR mainnet), WETH collateral, opted in. */
+export function intentsCapitalOn(evm: string, nearNetwork: string, collateralSymbol: string, optedIn: boolean): boolean {
+  return optedIn && nearNetwork === "mainnet" && (evm === "ethereum" || evm === "base") && collateralSymbol === "WETH";
 }

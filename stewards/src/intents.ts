@@ -22,6 +22,13 @@ const ON_ETHEREUM: Record<string, { id: string; decimals: number }> = {
   WETH: { id: "nep141:eth.omft.near", decimals: 18 },
 };
 
+/** Native ETH on each EVM chain a steward can be funded on, as 1Click asset ids (the steward receives
+ *  ETH and either wraps it or supplies it through Aave's gateway). */
+export const NATIVE_ETH_ASSET: Record<number, string> = {
+  1: "nep141:eth.omft.near",
+  8453: "nep141:base.omft.near",
+  42161: "nep141:arb.omft.near",
+};
 export interface IntentsQuote {
   amountIn: number; // USDC on NEAR
   amountInUsd: number;
@@ -112,14 +119,14 @@ export interface IntentsDeps {
   now: () => number;
 }
 
-export async function liveQuote(d: IntentsDeps, ethWei: bigint, recipient: Address, nearAccount: string): Promise<LiveQuote> {
+export async function liveQuote(d: IntentsDeps, ethWei: bigint, recipient: Address, nearAccount: string, destinationAsset: string = ON_ETHEREUM.WETH.id): Promise<LiveQuote> {
   const body = {
     dry: false,
     swapType: "EXACT_OUTPUT",
     slippageTolerance: 100,
     originAsset: USDC_NEAR,
     depositType: "ORIGIN_CHAIN",
-    destinationAsset: ON_ETHEREUM.WETH.id,
+    destinationAsset,
     amount: ethWei.toString(),
     refundTo: nearAccount,
     refundType: "ORIGIN_CHAIN",
@@ -168,10 +175,10 @@ export async function waitDelivery(d: IntentsDeps, depositAddress: string, depos
 }
 
 /** The whole real path for `ethWei` of ETH; never throws: the caller falls back on anything but SUCCESS. */
-export async function deliverViaIntents(d: IntentsDeps, ethWei: bigint, recipient: Address, nearAccount: string, budgetMs: number): Promise<Delivery> {
+export async function deliverViaIntents(d: IntentsDeps, ethWei: bigint, recipient: Address, nearAccount: string, budgetMs: number, destinationAsset?: string): Promise<Delivery> {
   let q: LiveQuote | undefined;
   try {
-    q = await liveQuote(d, ethWei, recipient, nearAccount);
+    q = await liveQuote(d, ethWei, recipient, nearAccount, destinationAsset);
     const tx = await payQuote(d, q);
     return { ...(await waitDelivery(d, q.depositAddress, tx, nearAccount, budgetMs)), quote: q };
   } catch (e) {

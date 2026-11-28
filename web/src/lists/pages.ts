@@ -7,7 +7,8 @@ import type { ClaimRow, PositionRow, Records, RescueRow, StewardRow } from "../.
 import type { StewardId } from "../../../stewards/src/rescuelog";
 import { CODE, fmtAmt, RISK, RISK_WORD, STEWARD_ORDER } from "../board/model";
 import { crown } from "../crown";
-import { icon } from "../icons";
+import { icon, type IconName } from "../icons";
+import { CHAINS, EXPLORER_HOSTS } from "../../../stewards/src/chains";
 import { posFlowDialogHtml, protectionsHtml, wireProtections } from "./posflow";
 import { chooseNet, listNet, loadMainnetRecords, MAINNET_NOTE, readStoredNet, type ListNet } from "./mainnet";
 import { ago } from "../time";
@@ -125,7 +126,7 @@ const markOf = (p: PositionRow) => (p.chain === "local fork" ? "reported, local 
 const positionItem = (p: PositionRow, rescues: RescueRow[]): Item => ({
   chain: p.chain,
   extra: protectionsHtml(rescues, p),
-  cells: [`<span class="st-num">#${p.id}</span>`, `<span class="st-item-main">${esc(p.pair)}</span><span class="st-item-sub">${esc(p.owner)}</span>`, hfShort(p), state(p.status)],
+  cells: [`<span class="st-num">#${p.id}</span><span class="st-item-sub">${chainTag(p.chain)}</span>`, `<span class="st-item-main">${esc(p.pair)}</span><span class="st-item-sub">${esc(p.owner)}</span>`, hfShort(p), state(p.status)],
   details: [
     ["Health factor", p.hf === null ? (p.status === "no reading" ? "no reading yet" : "no debt at the last reading") : `${p.hf.toFixed(4)}, ${markOf(p)}`],
     ["Last reading", p.hfBlock ? `block ${p.hfBlock.toLocaleString("en-US")}${p.hfAtMs ? `, ${ago(p.hfAtMs)}` : ""}` : "—"],
@@ -157,6 +158,19 @@ export const pageHref = (contract: string, id: number) =>
   contract.endsWith(".near") ? `?replay=mainnet-${id}#/live` : `?rescue=${contract === "steadfi.testnet" ? "steadfi" : contract.split(".")[0]}:${id}#/rescues`;
 /** A mainnet contract links to NearBlocks; testnet ones stay plain. */
 const contractCell = (c: string) => (c.endsWith(".near") ? ext(`https://nearblocks.io/address/${c}`, `<span class="st-mono">${esc(c)}</span>`) : `<span class="st-mono">${esc(c)}</span>`);
+/** A record's chain, with its mark: "Base", "Ethereum", "Sepolia"… (the local fork has no mark). */
+const chainTag = (name: string) => {
+  const c = CHAINS.find((x) => x.name === name);
+  return `<span class="st-chaintag">${c && c.key !== "fork" ? icon(c.icon as IconName, 12) : ""}${esc(name)}</span>`;
+};
+/** The explorer a link goes to, named from its host (chains.ts), e.g. "Basescan". */
+const explorerOf = (url: string | undefined) => {
+  try {
+    return url ? EXPLORER_HOSTS[new URL(url).hostname] ?? "the explorer" : "the explorer";
+  } catch {
+    return "the explorer";
+  }
+};
 const ext = (url: string | undefined, label: string) => (url ? `<a class="st-textlink st-extlink" href="${url}" target="_blank" rel="noopener">${label}${icon("external", 12)}</a>` : "");
 function rescueItem(r: RescueRow, recorded: Recorded[]): Item {
   const page = r.recorded || recorded.some((x) => x.contract === r.contract && x.rescueId === r.id) ? pageHref(r.contract, r.id) : null;
@@ -167,7 +181,7 @@ function rescueItem(r: RescueRow, recorded: Recorded[]): Item {
     chain: r.chain,
     href: page ?? undefined,
     cells: [
-      `<span class="st-num">#${r.id}</span><span class="st-item-sub">${ago(r.openedAtMs)}</span>`,
+      `<span class="st-num">#${r.id}</span><span class="st-item-sub">${ago(r.openedAtMs)} · ${chainTag(r.chain)}</span>`,
       `<span class="st-item-main">${amt(r.topUp)} ${esc(r.asset)}</span><span class="st-item-sub">${usd(r.topUpUsd)}</span>`,
       winnersShort(r.winners, range),
       state(r.state),
@@ -180,7 +194,7 @@ function rescueItem(r: RescueRow, recorded: Recorded[]): Item {
       ["Winners", r.winners.length ? [...r.winners].sort((a, b) => a.bps - b.bps).map((w) => `<span class="st-item-winner">${tile(w.steward)} ${esc(w.steward)} ${crown(w.steward, [["Premium", `${w.bps} bps`], ["Share", `${amt(w.share)} ${esc(r.asset)}`]], 13)}</span>`).join("") : "—"],
       ["Premiums", usd(r.premiumUsd)],
       ["Contract", contractCell(r.contract)],
-      ...(page && r.contract.endsWith(".near") ? ([["The whole story", `<a class="st-textlink" href="${page}">Replay rescue #${r.id}</a> on the live board, every event linked to NearBlocks or Etherscan`]] as [string, string][]) : page ? ([["The whole story", `<a class="st-textlink" href="${page}">Open rescue #${r.id}</a>: every step from the trigger to the end, each linked to its transaction`]] as [string, string][]) : r.contract.endsWith(".near") && !open ? ([["The whole story", `<a class="st-textlink" href="#/mainnet">On mainnet</a> shows its full flow, read from the contract`]] as [string, string][]) : open ? ([["Live", `<a class="st-textlink" href="#/live">Watch it on the live board</a>`]] as [string, string][]) : ([["The whole story", "being recorded from the chains; it appears a few minutes after the rescue ends"]] as [string, string][])),
+      ...(page && r.contract.endsWith(".near") ? ([["The whole story", `<a class="st-textlink" href="${page}">Replay rescue #${r.id}</a> on the live board, every event linked to NearBlocks or the chain's explorer`]] as [string, string][]) : page ? ([["The whole story", `<a class="st-textlink" href="${page}">Open rescue #${r.id}</a>: every step from the trigger to the end, each linked to its transaction`]] as [string, string][]) : r.contract.endsWith(".near") && !open ? ([["The whole story", `<a class="st-textlink" href="#/mainnet">On mainnet</a> shows its full flow, read from the contract`]] as [string, string][]) : open ? ([["Live", `<a class="st-textlink" href="#/live">Watch it on the live board</a>`]] as [string, string][]) : ([["The whole story", "being recorded from the chains; it appears a few minutes after the rescue ends"]] as [string, string][])),
       ...(r.triggerUrl ? ([["Trigger", ext(r.triggerUrl, "The reading that opened the auction, on NearBlocks")]] as [string, string][]) : []),
     ],
   };
@@ -216,7 +230,7 @@ function claimsPage(rec: Records, live: boolean) {
         ["Buy-back window", c.expiresAtMs > Date.now() ? `ends ${ago(c.expiresAtMs)}` : `ended ${ago(c.expiresAtMs)}`],
         ["Rescue", `<a class="st-textlink" href="${pageHref(c.contract, c.rescueId)}">Rescue #${c.rescueId}</a> on position ${c.positionId}`],
         ...(c.topupUrl || c.mintUrl || c.paidUrl
-          ? ([["On chain", [ext(c.topupUrl, "Top-up on Etherscan"), ext(c.mintUrl, "Minted on NearBlocks"), ext(c.paidUrl, "Payout signed on NearBlocks"), ext(c.paidTransferUrl, "Payout transfer on Etherscan")].filter(Boolean).join("<br>")]] as [string, string][])
+          ? ([["On chain", [ext(c.topupUrl, `Top-up on ${explorerOf(c.topupUrl)}`), ext(c.mintUrl, "Minted on NearBlocks"), ext(c.paidUrl, "Payout signed on NearBlocks"), ext(c.paidTransferUrl, `Payout transfer on ${explorerOf(c.paidTransferUrl)}`)].filter(Boolean).join("<br>")]] as [string, string][])
           : []),
         ["Contract", `<span class="st-mono">${esc(c.contract)}</span>`],
       ],
