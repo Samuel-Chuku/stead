@@ -1,14 +1,13 @@
-// REPLAY mode: plays a recorded log at 1× against the page's clock. PLAY / PAUSE only.
+// REPLAY mode: plays a recorded log against the page's clock (pacing in pace.ts). PLAY / PAUSE only.
 // The board is redrawn from (log, t) every frame; nothing animates on its own timer.
 import type { RescueLog } from "../../../stewards/src/rescuelog";
 import { boardAt, duration, type Board } from "./model";
 import { flowList, flowOf, txLink } from "./closing";
 import { icon } from "../icons";
 import { mountBoard, type BoardMode, type ReplayChoice } from "./view";
+import { FAST, paceOf } from "./pace";
 
 const LEAD_IN = -3; // seconds of calm before the trigger
-const FAST = 8; // the waits (proofs, Sepolia blocks, the buy-back window) play this much faster; the auction plays at 1×
-const FLIGHT = 3; // the top-up in flight (supply sent → proven): slow enough to watch the column drain into the position
 
 export async function mountReplay(root: HTMLElement, url: string, choice?: { replays: ReplayChoice[]; current: string; onPick: (id: string) => void; onMode?: (m: BoardMode) => void; note?: string }) {
   root.innerHTML = `<section class="st-panel st-page"><div class="st-label">LIVE AUCTIONS</div><p class="st-empty">Loading the recorded rescue…</p></section>`;
@@ -23,11 +22,8 @@ export async function mountReplay(root: HTMLElement, url: string, choice?: { rep
   }
 
   const end = duration(log);
-  // real time while the stewards bid (from just before the auction to just after it closes)
-  const at = (k: string) => log.events.find((e) => e.kind === k)?.t;
-  const live0 = (at("AUCTION_OPEN") ?? 0) - 2, live1 = (at("AUCTION_CLOSE") ?? at("AUCTION_OPEN") ?? 0) + 4;
-  const sent = at("TOPUP_SENT"), proven = at("TOPUP_CONFIRMED");
-  const speed = (x: number) => (x >= live0 && x <= live1 ? 1 : sent !== undefined && proven !== undefined && x >= sent - 1 && x <= proven + 1 ? FLIGHT : FAST);
+  // real time while the stewards bid; faster through the waits; a late close's idle stretch skipped
+  const { speed, label } = paceOf(log);
   // ?t=SECONDS opens the replay paused at that moment (screenshots and tests).
   const tParam = Number(new URLSearchParams(location.search).get("t"));
   let t = Number.isFinite(tParam) && new URLSearchParams(location.search).has("t") ? tParam : LEAD_IN;
@@ -55,7 +51,7 @@ export async function mountReplay(root: HTMLElement, url: string, choice?: { rep
     t = Math.min(end, t + dt * speed(t));
     if (ff) {
       ff.hidden = !(playing && t < end && speed(t) > 1);
-      const txt = speed(t) === FLIGHT ? `×${FLIGHT} while the top-up flows in` : `×${FAST} through the waits`;
+      const txt = label(t);
       if (ff.textContent !== txt) ff.textContent = txt;
     }
     const b = boardAt(log, t);
