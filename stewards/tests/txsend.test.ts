@@ -74,3 +74,24 @@ describe("sending a signed NEAR transaction through flaky RPCs", () => {
     for (const m of ["Smart contract panicked: x", "InvalidNonceError", "Exceeded the prepaid gas"]) expect(isTransient(new Error(m))).toBe(false);
   });
 });
+
+describe("a send the node never answers", () => {
+  it("is resent as the same signed bytes to the next node after the time limit, never re-signed", async () => {
+    const s = await signed();
+    const seenA: unknown[] = [], seenB: unknown[] = [];
+    const stalled: TxNode = {
+      async sendTransactionUntil(x) {
+        seenA.push(x);
+        return new Promise(() => {}); // the node took the request and never answers
+      },
+      async viewTransactionStatus() {
+        return new Promise(() => {});
+      },
+    };
+    const r = await sendSigned(s, "a.near", [stalled, node([], seenB)], "FINAL", { sleep: noWait, timeoutMs: 30 });
+    expect(r).toEqual(ok);
+    expect(seenA).toHaveLength(1);
+    expect(seenB).toHaveLength(1);
+    expect(seenB[0]).toBe(seenA[0]);
+  });
+});

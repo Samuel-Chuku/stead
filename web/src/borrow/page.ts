@@ -10,7 +10,7 @@ import { connectNear, nearAccount, onNearAccount, setNearNetwork, nearNetwork, n
 import { chainHistory, rescueHistory, browserHistory, logStep, type HistRow } from "./history";
 import { hfAfterBorrow, maxBorrow, hfAfterWithdraw, maxWithdraw, debtWithMargin, repayPlan, hfAfterRepay } from "./logic";
 import { aTokenOf, debtTokenOf } from "./net";
-import { BORROW_NET, borrowForHf, buybackSend, gasReserveWei, homeTx, payloadOf, signedHomeTx, MIN_BORROW_HF, evmTxLink, type Net } from "./logic";
+import { BORROW_NET, borrowForHf, buybackSend, gasReserveWei, homeTx, payloadOf, signedHomeTx, MIN_BORROW_HF, evmTxLink, minBorrowHf, type Net } from "./logic";
 import { accountData, broadcast, callResult, evm, homeFees, homeOf, mpcSign, nativeBalance, steadView, tokenBalance } from "./net";
 import { openFund } from "./fund";
 import { openHomeWallet } from "./homewallet";
@@ -531,7 +531,7 @@ export function mountBorrow(root: HTMLElement): () => void {
       const wIn = right.querySelector<HTMLInputElement>("[data-wamt]")!;
       const wGo = right.querySelector<HTMLButtonElement>("[data-wgo]")!;
       const unitPrice = s.aBal > 0n ? (s.collateralBase * 10n ** BigInt(m.collateral_decimals)) / s.aBal : 0n;
-      const wMax = maxWithdraw(s.collateralBase, s.debtBase, s.ltBps, s.aBal, unitPrice, m.collateral_decimals);
+      const wMax = maxWithdraw(s.collateralBase, s.debtBase, s.ltBps, s.aBal, unitPrice, m.collateral_decimals, minBorrowHf(net));
       const wUnits = () => {
         try {
           return parseUnits(wIn.value || "0", m.collateral_decimals);
@@ -547,10 +547,10 @@ export function mountBorrow(root: HTMLElement): () => void {
         const hf = hfAfterWithdraw(s.collateralBase, s.debtBase, s.ltBps, u, unitPrice, m.collateral_decimals);
         out.className = `st-bw-hfafter is-${hfBand(hf)}`;
         out.innerHTML = u === 0n
-          ? `You can withdraw up to <strong>${fmt(wMax, m.collateral_decimals, 5)} ${gateway ? "ETH" : "WETH"}</strong>${s.debtBase > 0n ? ` (health stays at ${MIN_BORROW_HF.toFixed(2)} or more)` : " (no debt: all of it)"}.`
+          ? `You can withdraw up to <strong>${fmt(wMax, m.collateral_decimals, 5)} ${gateway ? "ETH" : "WETH"}</strong>${s.debtBase > 0n ? ` (health stays at ${minBorrowHf(net).toFixed(2)} or more)` : " (no debt: all of it)"}.`
           : hf === null ? `No debt: the health stays clear.` : `Health after: <strong>${hf.toFixed(2)}</strong> · ETH could fall ${((1 - 1 / hf) * 100).toFixed(1)}% before liquidation`;
         wGo.disabled = !(u > 0n && u <= wMax);
-        if (u > wMax) out.innerHTML += ` · <span class="st-bw-errinline">more than ${fmt(wMax, m.collateral_decimals, 5)} would take health under ${MIN_BORROW_HF.toFixed(2)}</span>`;
+        if (u > wMax) out.innerHTML += ` · <span class="st-bw-errinline">more than ${fmt(wMax, m.collateral_decimals, 5)} would take health under ${minBorrowHf(net).toFixed(2)}</span>`;
       };
       right.querySelector<HTMLElement>("[data-wquick]")!.innerHTML = [25, 50, 75, 100].map((pc) => `<button class="st-bw-chainbtn" data-wpc="${pc}">${pc === 100 ? (s.debtBase > 0n ? "MAX SAFE" : "ALL") : `${pc}%`}</button>`).join("");
       for (const b2 of right.querySelectorAll<HTMLButtonElement>("[data-wpc]"))
@@ -582,7 +582,7 @@ export function mountBorrow(root: HTMLElement): () => void {
     }
     const bIn = right.querySelector<HTMLInputElement>("[data-bamt]")!;
     const bGo = right.querySelector<HTMLButtonElement>("[data-borrowgo]")!;
-    const max = maxBorrow(s.collateralBase, s.debtBase, s.ltBps, 100_000_000n, m.debt_decimals);
+    const max = maxBorrow(s.collateralBase, s.debtBase, s.ltBps, 100_000_000n, m.debt_decimals, minBorrowHf(net));
     const units = () => {
       try {
         return parseUnits(bIn.value || "0", m.debt_decimals);
@@ -598,11 +598,12 @@ export function mountBorrow(root: HTMLElement): () => void {
       const hf = hfAfterBorrow(s.collateralBase, s.debtBase, s.ltBps, u, 100_000_000n, m.debt_decimals);
       const band = hfBand(hf);
       out.className = `st-bw-hfafter is-${band}`;
-      out.innerHTML = u === 0n ? `You can borrow up to <strong>${fmt(max, m.debt_decimals, 2)} USDC</strong> (health stays at ${MIN_BORROW_HF.toFixed(2)} or more).` : `Health after: <strong>${hf === null ? "—" : hf.toFixed(2)}</strong>${hf ? ` · ETH could fall ${((1 - 1 / hf) * 100).toFixed(1)}% before liquidation` : ""}`;
+      out.innerHTML = u === 0n ? `You can borrow up to <strong>${fmt(max, m.debt_decimals, 2)} USDC</strong> (health stays at ${minBorrowHf(net).toFixed(2)} or more). Under 1.15 a rescue opens: stewards top up the collateral for a premium.` : `Health after: <strong>${hf === null ? "—" : hf.toFixed(2)}</strong>${hf ? ` · ETH could fall ${((1 - 1 / hf) * 100).toFixed(1)}% before liquidation` : ""}`;
       bGo.disabled = !(u > 0n && u <= max);
-      if (u > max) out.innerHTML += ` · <span class="st-bw-errinline">more than ${fmt(max, m.debt_decimals, 2)} USDC would take health under ${MIN_BORROW_HF.toFixed(2)}</span>`;
+      if (u > 0n && u <= max && hf !== null && hf < 1.15) out.innerHTML += ` · <span class="st-bw-errinline">under the 1.15 trigger: a rescue opens and its premium is yours to pay at buy-back</span>`;
+      if (u > max) out.innerHTML += ` · <span class="st-bw-errinline">more than ${fmt(max, m.debt_decimals, 2)} USDC would take health under ${minBorrowHf(net).toFixed(2)}</span>`;
     };
-    right.querySelector<HTMLElement>("[data-quick]")!.innerHTML = [25, 50, 75, 100].map((pc) => `<button class="st-bw-chainbtn" data-pc="${pc}">${pc === 100 ? "MAX SAFE" : `${pc}%`}</button>`).join("");
+    right.querySelector<HTMLElement>("[data-quick]")!.innerHTML = [25, 50, 75, 100].map((pc) => `<button class="st-bw-chainbtn" data-pc="${pc}">${pc === 100 ? "MAX" : `${pc}%`}</button>`).join("");
     for (const q2 of right.querySelectorAll<HTMLButtonElement>("[data-pc]"))
       q2.onclick = () => {
         bIn.value = formatUnits((max * BigInt(q2.dataset.pc!)) / 100n, m.debt_decimals).replace(/(\.\d{2})\d+$/, "$1");

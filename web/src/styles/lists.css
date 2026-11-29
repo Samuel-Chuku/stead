@@ -21,8 +21,8 @@
 
 /* the item list: a column header, then one row per item */
 .st-items-head, .st-item > summary { display: grid; align-items: center; gap: 16px; }
-.st-items--positions { --cols: 70px minmax(0, 2fr) 120px minmax(0, 1fr) minmax(0, 1.2fr) 16px; }
-.st-items--rescues { --cols: 110px minmax(0, 1.3fr) 120px minmax(0, 1.3fr) minmax(0, 1fr) 16px; }
+.st-items--positions { --cols: 70px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 16px; }
+.st-items--rescues { --cols: 110px minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1.2fr) minmax(0, 1fr) 16px; }
 .st-items--claims { --cols: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr) 16px; }
 .st-items--stewards { --cols: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 16px; }
 .st-items-head { grid-template-columns: var(--cols); padding: 0 4px 8px; border-bottom: 1.5px solid var(--st-line); font-family: var(--st-font-head); font-weight: 600; font-size: var(--st-text-11); letter-spacing: var(--st-tracking-label); color: var(--st-quiet); }

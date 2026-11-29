@@ -27,9 +27,14 @@ export function fundingNeed(collateralWei: bigint, chain: ChainKey): { collatera
 
 /** The lowest health a borrow from this screen may aim for (the trigger is 1.15). */
 export const MIN_BORROW_HF = 1.2;
+/** The form may go past the 1.15 trigger, to 1.12 (still above early settlement at 1.10), so a borrower
+ *  can choose to be rescued; the page warns under 1.15. On mainnet the contract's borrower allow-list
+ *  and $150 cap bound who can, and how much. */
+export const PAST_TRIGGER_MIN_HF = 1.12;
+export const minBorrowHf = (_net: Net) => PAST_TRIGGER_MIN_HF;
 /** Debt units to borrow so the health lands at `targetHf` (Aave base units: 8 decimals of USD). */
-export function borrowForHf(collateralBase: bigint, debtBase: bigint, ltBps: number, targetHf: number, debtPriceBase: bigint, debtDecimals: number): bigint {
-  if (!(targetHf >= MIN_BORROW_HF)) throw new Error(`aim for a health of ${MIN_BORROW_HF} or more`);
+export function borrowForHf(collateralBase: bigint, debtBase: bigint, ltBps: number, targetHf: number, debtPriceBase: bigint, debtDecimals: number, minHf = MIN_BORROW_HF): bigint {
+  if (!(targetHf >= minHf)) throw new Error(`aim for a health of ${minHf} or more`);
   const wantDebt = (collateralBase * BigInt(ltBps) * 1000n) / BigInt(Math.round(targetHf * 1000)) / 10_000n;
   if (wantDebt <= debtBase) throw new Error("the position is already at or under that health");
   // 0.1 % under so the health lands just above the target
@@ -210,9 +215,9 @@ export function hfAfterBorrow(collateralBase: bigint, debtBase: bigint, ltBps: n
   return Number((collateralBase * BigInt(ltBps)) / 10_000n) / Number(debt);
 }
 /** The most this screen lets you borrow: what keeps the health at MIN_BORROW_HF (0 when already there). */
-export function maxBorrow(collateralBase: bigint, debtBase: bigint, ltBps: number, debtPriceBase: bigint, debtDecimals: number): bigint {
+export function maxBorrow(collateralBase: bigint, debtBase: bigint, ltBps: number, debtPriceBase: bigint, debtDecimals: number, minHf = MIN_BORROW_HF): bigint {
   try {
-    return borrowForHf(collateralBase, debtBase, ltBps, MIN_BORROW_HF, debtPriceBase, debtDecimals);
+    return borrowForHf(collateralBase, debtBase, ltBps, minHf, debtPriceBase, debtDecimals, minHf);
   } catch {
     return 0n;
   }
@@ -226,9 +231,9 @@ export function hfAfterWithdraw(collateralBase: bigint, debtBase: bigint, ltBps:
   return Number((left * BigInt(ltBps)) / 10_000n) / Number(debtBase);
 }
 /** The most collateral this screen lets you withdraw: all of it without debt, else what keeps health at MIN_BORROW_HF. */
-export function maxWithdraw(collateralBase: bigint, debtBase: bigint, ltBps: number, held: bigint, unitPriceBase: bigint, decimals: number): bigint {
+export function maxWithdraw(collateralBase: bigint, debtBase: bigint, ltBps: number, held: bigint, unitPriceBase: bigint, decimals: number, minHf = MIN_BORROW_HF): bigint {
   if (debtBase === 0n) return held;
-  const keepBase = (debtBase * BigInt(Math.round(MIN_BORROW_HF * 1000)) * 10_000n) / 1000n / BigInt(ltBps);
+  const keepBase = (debtBase * BigInt(Math.round(minHf * 1000)) * 10_000n) / 1000n / BigInt(ltBps);
   if (collateralBase <= keepBase || unitPriceBase === 0n) return 0n;
   const units = ((collateralBase - keepBase) * 10n ** BigInt(decimals)) / unitPriceBase;
   const capped = units > held ? held : units;

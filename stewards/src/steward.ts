@@ -470,7 +470,9 @@ export class Steward {
       log(this.name, `capital: NEAR Intents has no ETH route to chain ${cfg.chainId}: own WETH`);
       return false;
     }
-    log(this.name, `capital: buying ${fmt(share, 18, 6)} ETH on ${cfg.evm} with USDC on NEAR through NEAR Intents (real, mainnet), waiting up to ${Math.round(budget / 1000)} s`);
+    // a home with no ETH can't pay the gas of the top-up it is buying for: buy a small reserve with it
+    const buy = intentsBuyAmount(share, await pub.getBalance({ address: this.evm.address }), cfg.evm);
+    log(this.name, `capital: buying ${fmt(buy, 18, 6)} ETH on ${cfg.evm} with USDC on NEAR through NEAR Intents (real, mainnet)${buy > share ? ` (${fmt(share, 18, 6)} share + gas)` : ""}, waiting up to ${Math.round(budget / 1000)} s`);
     const d = await deliverViaIntents(
       {
         fetch,
@@ -479,7 +481,7 @@ export class Steward {
         sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
         now: () => Date.now(),
       },
-      share,
+      buy,
       this.evm.address,
       this.account,
       budget,
@@ -491,7 +493,7 @@ export class Steward {
       log(this.name, `capital: NEAR Intents ${d.status.toLowerCase()}: ${d.note}${q}; topping up from its own WETH`);
       return false;
     }
-    log(this.name, `capital: NEAR Intents delivered ${fmt(share, 18, 6)} ETH${q}: ${d.deliveryTxs.map((h) => short(h)).join(" ")}`);
+    log(this.name, `capital: NEAR Intents delivered ${fmt(buy, 18, 6)} ETH${q}: ${d.deliveryTxs.map((h) => short(h)).join(" ")}`);
     const eth = await pub.getBalance({ address: this.evm.address });
     if (eth < share) {
       log(this.name, `capital: delivered ETH not visible yet (${fmt(eth, 18, 6)}): own WETH`);
@@ -686,6 +688,15 @@ export function bidCapacity(configured: bigint | undefined, walletUnits: bigint 
 
 /** The NEAR Intents setting from the environment: seconds to wait for a delivery (unset, empty, zero
  *  or not a number: off; never more than 10 minutes, a top-up window is only a few). */
+/** Gas a home keeps for the top-up it buys through Intents (Aave's gateway deposit, L1 fee included,
+ *  with wide room): Base costs cents, Ethereum far more. */
+export const INTENTS_GAS_RESERVE_WEI: Record<string, bigint> = { base: 200_000_000_000_000n, ethereum: 3_000_000_000_000_000n };
+/** What to buy through Intents for a share: the share, plus the gas reserve the home is missing. */
+export function intentsBuyAmount(share: bigint, homeEthWei: bigint, evm: string): bigint {
+  const reserve = INTENTS_GAS_RESERVE_WEI[evm] ?? 0n;
+  return homeEthWei >= reserve ? share : share + (reserve - homeEthWei);
+}
+
 export function intentsFrom(v: string | undefined): { maxWaitMs: number } | undefined {
   const s = Number(v);
   if (!v || !Number.isFinite(s) || s <= 0) return undefined;

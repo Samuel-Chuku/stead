@@ -27,6 +27,14 @@ const is429 = (e: unknown) => /-429|Rate limits exceeded|Too Many Requests/i.tes
  *  retrying a transaction can't double-apply it. */
 const isNetwork = (e: unknown) => /fetch failed|ECONNRESET|ETIMEDOUT|socket hang up/i.test(String((e as Error)?.message ?? e));
 
+/** A view that hasn't answered in this long is treated as a network failure (retried, then the next
+ *  node): one stalled answer must not freeze a bot. Transactions are not limited this way. */
+export const VIEW_TIMEOUT_MS = 8_000; // a view answers in well under a second when the node is healthy
+export function withTimeout<T>(p: Promise<T>, ms = VIEW_TIMEOUT_MS): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<never>((_, no) => (t = setTimeout(() => no(new Error(`ETIMEDOUT: no answer in ${ms / 1000} s`)), ms)))]).finally(() => clearTimeout(t));
+}
+
 export async function withRetry<T>(fn: () => Promise<T>, tries = 8, retryNetwork = false): Promise<T> {
   for (let i = 0; ; i++) {
     try {
@@ -63,7 +71,7 @@ export async function view<T>(method: string, args: Record<string, unknown> = {}
   const hit = viewCache.get(k);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.p as Promise<T>;
   viewStats.set(method, (viewStats.get(method) ?? 0) + 1);
-  const ask = (pr: JsonRpcProvider) => withRetry(() => pr.callFunction({ contractId: cfg.contract, method, args }), fallbacks.length ? 3 : 8, true);
+  const ask = (pr: JsonRpcProvider) => withRetry(() => withTimeout(pr.callFunction({ contractId: cfg.contract, method, args })), fallbacks.length ? 3 : 8, true);
   const p = fallbacks.reduce<Promise<unknown>>((acc, fb) => acc.catch(() => ask(fb)), ask(provider));
   viewCache.set(k, { at: Date.now(), ttl: SLOW_VIEWS[method] ?? VIEW_TTL_MS, p });
   p.catch(() => viewCache.delete(k));
@@ -72,7 +80,7 @@ export async function view<T>(method: string, args: Record<string, unknown> = {}
 
 /** A view on another contract (e.g. a token's storage_balance_of): uncached, with the same fallbacks. */
 export async function viewAt<T>(contractId: string, method: string, args: Record<string, unknown> = {}): Promise<T> {
-  const ask = (pr: JsonRpcProvider) => withRetry(() => pr.callFunction({ contractId, method, args }), fallbacks.length ? 3 : 8, true);
+  const ask = (pr: JsonRpcProvider) => withRetry(() => withTimeout(pr.callFunction({ contractId, method, args })), fallbacks.length ? 3 : 8, true);
   return fallbacks.reduce<Promise<unknown>>((acc, fb) => acc.catch(() => ask(fb)), ask(provider)) as Promise<T>;
 }
 

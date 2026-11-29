@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { privateKeyToAccount, generatePrivateKey, sign } from "viem/accounts";
 import { parseTransaction } from "viem";
-import { fundingNeed, borrowForHf, buybackSend, quoteRequest, stepOf, advance, canSend, inFlight, loadFundings, checkAddress, homeTx, payloadOf, signedHomeTx, sendAllNative, SOURCE_ASSETS, DESTINATION_ASSET, MIN_BORROW_HF, type FundingRecord } from "../../web/src/borrow/logic";
+import { fundingNeed, borrowForHf, buybackSend, quoteRequest, stepOf, advance, canSend, inFlight, loadFundings, checkAddress, homeTx, payloadOf, signedHomeTx, sendAllNative, SOURCE_ASSETS, DESTINATION_ASSET, MIN_BORROW_HF, minBorrowHf, maxBorrow, type FundingRecord } from "../../web/src/borrow/logic";
 import { readFileSync } from "node:fs";
 
 const near = SOURCE_ASSETS.find((s) => s.chain === "near" && s.symbol === "USDC")!;
@@ -159,5 +159,24 @@ describe("the exact debt", () => {
     expect(debtWithMargin(55_869_479n)).toBeGreaterThan(55_869_479n);
     expect(debtWithMargin(5n)).toBe(6n);
     expect(debtWithMargin(0n)).toBe(0n);
+  });
+});
+
+describe("how far the borrow form may go", () => {
+  // $100 collateral, 84 % threshold, no debt yet; USDC at $1
+  const coll = 100_00000000n;
+  it("goes past the 1.15 trigger (a borrower may choose a rescue) but never to early settlement at 1.10", () => {
+    for (const net of ["mainnet", "testnet"] as const) {
+      expect(minBorrowHf(net)).toBeLessThan(1.15);
+      expect(minBorrowHf(net)).toBeGreaterThan(1.1);
+      expect(() => borrowForHf(coll, 0n, 8400, 1.14, 100_000_000n, 6, minBorrowHf(net))).not.toThrow();
+      expect(() => borrowForHf(coll, 0n, 8400, 1.1, 100_000_000n, 6, minBorrowHf(net))).toThrow();
+    }
+    // the default (no floor given) stays at the safe 1.2
+    expect(MIN_BORROW_HF).toBeGreaterThanOrEqual(1.2);
+    expect(() => borrowForHf(coll, 0n, 8400, 1.14, 100_000_000n, 6)).toThrow();
+    const max = maxBorrow(coll, 0n, 8400, 100_000_000n, 6, minBorrowHf("mainnet"));
+    expect(Number(max) / 1e6).toBeLessThanOrEqual(84 / 1.12);
+    expect(Number(max) / 1e6).toBeGreaterThan(84 / 1.12 - 0.2);
   });
 });

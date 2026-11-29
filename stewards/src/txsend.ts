@@ -15,6 +15,14 @@ export interface TxNode {
   viewTransactionStatus(args: { txHash: string; accountId: string; waitUntil: any }): Promise<any>;
 }
 
+/** A send that hasn't answered in this long is treated as lost in transit: the same signed bytes go to
+ *  the next node (an MPC signature waits on yield/resume, so this is generous). */
+export const TX_SEND_TIMEOUT_MS = 90_000;
+function timed<T>(p: Promise<T>, ms: number): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<never>((_, no) => (t = setTimeout(() => no(new Error(`ETIMEDOUT: the node gave no answer in ${ms / 1000} s`)), ms)))]).finally(() => clearTimeout(t));
+}
+
 const text = (e: unknown) => `${(e as Error)?.name ?? ""} ${(e as Error)?.message ?? e}`;
 /** The node may not have taken the transaction: worth resending the same bytes. */
 export const isTransient = (e: unknown) =>
@@ -35,7 +43,7 @@ export async function sendSigned(
   signerId: string,
   nodes: TxNode[],
   waitUntil: string,
-  opts: { tries?: number; sleep?: (ms: number) => Promise<void> } = {},
+  opts: { tries?: number; sleep?: (ms: number) => Promise<void>; timeoutMs?: number } = {},
 ): Promise<any> {
   const tries = opts.tries ?? 6;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -44,7 +52,7 @@ export async function sendSigned(
   for (let i = 0; i < tries; i++) {
     const node = nodes[i % nodes.length];
     try {
-      return await node.sendTransactionUntil(signed, waitUntil);
+      return await timed(node.sendTransactionUntil(signed, waitUntil), opts.timeoutMs ?? TX_SEND_TIMEOUT_MS);
     } catch (e) {
       last = e;
       if (i > 0 && isNonceUsed(e)) return byHash(nodes, hash, signerId, waitUntil, sleep, e);
