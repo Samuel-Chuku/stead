@@ -42,12 +42,18 @@ describe("replay pacing", () => {
     expect(p.speed(200)).toBe(FAST);
     expect(p.label(200)).toBe(`×${FAST} through the waits`);
   });
-  it("no shipped replay is skipped (their closes were on time)", () => {
+  it("of the shipped replays only rescue 89 skips (its close landed about 12 min after the bidding); the rest play as before", () => {
     const dir = new URL("../../web/public/replays/", import.meta.url);
+    const skipped: string[] = [];
     for (const f of readdirSync(dir).filter((f) => /rescue-\d+\.json$/.test(f))) {
       const l: RescueLog = JSON.parse(readFileSync(new URL(f, dir), "utf8"));
       const p = paceOf(l);
-      for (const e of l.events) expect(p.label(e.t), f).not.toMatch(/skipping/);
+      if (l.events.some((e) => /skipping/.test(p.label(e.t)))) skipped.push(f);
     }
+    expect(skipped).toEqual(["mainnet-rescue-89.json"]);
+    // the skip starts after the last bid, so every bid plays in real time
+    const l89: RescueLog = JSON.parse(readFileSync(new URL("mainnet-rescue-89.json", dir), "utf8"));
+    const p89 = paceOf(l89);
+    for (const e of l89.events.filter((e) => e.kind === "BID")) expect(p89.speed(e.t)).toBe(1);
   });
 });

@@ -39,6 +39,7 @@ function rpcs(): Rpcs {
   return {
     ethereum: uniq([...list("MAINNET_RPC_URL", "MAINNET_RPC_FALLBACK"), "https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"]),
     sepolia: uniq([...list("SEPOLIA_RPC_URL", "SEPOLIA_RPC_FALLBACK"), "https://ethereum-sepolia-rpc.publicnode.com", "https://1rpc.io/sepolia", "https://sepolia.gateway.tenderly.co"]),
+    base: uniq([...list("BASE_RPC_URL"), "https://base-rpc.publicnode.com", "https://mainnet.base.org"]),
     "ethereum-copy": [argAfter("--copy-rpc") ?? "http://127.0.0.1:8546"],
     // archival first: a regular node forgets transactions after a few days
     "near-mainnet": uniq(["https://archival-rpc.mainnet.fastnear.com", ...list("MAINNET_NEAR_RPC_URL", "MAINNET_NEAR_RPC_FALLBACK"), "https://rpc.mainnet.near.org"]),
@@ -255,7 +256,7 @@ ${sweep}
 
 ## 4. Live on mainnet (real funds), re-checked on chain
 
-Each run's script records every transaction as it happens: every NEAR call by every actor (the borrower, the stewards, the keeper) and every Ethereum transaction sent from the run's own addresses (the borrower, the stewards, each position's MPC-derived address), with the contract's state at the end. The trails are in \`mainnet/\`. Here every transaction is re-checked on chain (it exists; its sender, target or method match the record; it succeeded, or was refused when the record says so) and the contract's positions, rescues and claims are read again and compared with the snapshot. Machine-readable: \`live-checked.json\`.
+Each run's script records every transaction as it happens: every NEAR call by every actor (the borrower, the stewards, the keeper) and every Ethereum or Base transaction sent from the run's own addresses (the borrower, the stewards, each position's MPC-derived address), with the contract's state at the end. Runs driven from the app instead of a script have their trail rebuilt afterwards from the chains: the rescue's own recording, the accounts' NEAR transactions and the positions' Aave and token logs. The trails are in \`mainnet/\`. Here every transaction is re-checked on chain (it exists; its sender, target or method match the record; it succeeded, or was refused when the record says so) and the contract's positions, rescues and claims are read again and compared with the snapshot. Machine-readable: \`live-checked.json\`.
 
 ${main_.md}
 

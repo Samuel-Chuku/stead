@@ -91,6 +91,27 @@ describe("steward's view", () => {
     expect(d.capital).toBe("intents-fallback");
     expect(d.moves.map((m) => m.kind).slice(1, 4)).toEqual(["intents-register", "intents-send", "intents-missed"]);
   });
+  it("a Base rescue on a verified market: the reading that shows the top-up is the check, the proven balance commits the buy-back, deep's ETH arrives on Base", () => {
+    const base = (x: ViewEntry): ViewEntry => (x.method ? x : { ...x, chain: "base" });
+    const v = rescueViews(
+      [
+        e(1000, "deep", "bids 150 bps on rescue 89 for 0.0065 WETH", { method: "bid" }),
+        e(1010, KEEPER, "asks OutLayer for a verified reading of position 5 (HF 1.140)", { method: "request_verified" }),
+        e(1020, "deep", "sends 11.17561 USDC to the NEAR Intents deposit address 11c4a948…", { method: "ft_transfer" }),
+        e(1048, KEEPER, "asks OutLayer for a verified reading of position 5 (HF 1.140)", { method: "request_verified" }),
+        e(1060, "NEAR Intents solver", "a NEAR Intents solver delivers 0.0067 ETH to deep's home on Base (bought with 11.065683 USDC; 0.109927 USDC refunded)"),
+        e(1075, "deep", "supplies 0.0065 WETH to Aave on behalf of position 5 (top-up)"),
+        e(1090, KEEPER, "asks OutLayer for a verified reading of position 5: the proof shows the top-up (HF 1.500); claim 5-4-0 to deep", { method: "request_verified" }),
+        e(1200, KEEPER, "asks OutLayer for a verified reading of position 5: the buy-back balance held by position 5 is proven and the buy-back commits", { method: "request_verified" }),
+        e(1230, "position 5", "sends 0.0065975 WETH to deep"),
+      ].map(base),
+    );
+    const deep = v[0].stewards[0];
+    expect([v[0].rescue, v[0].position, deep.capital, deep.outcome, deep.intentsSeconds]).toEqual(["89", "position 5", "intents", "bought back", 40]);
+    expect(deep.moves.find((m) => m.kind === "verified")?.at).toBe(new Date(T0 + 1090_000).toISOString());
+    expect(deep.moves.find((m) => m.kind === "intents-delivery")?.title).toBe("ETH delivered on Base");
+    expect(deep.moves.find((m) => m.kind === "payout")?.figure).toEqual({ value: "0.0065975", unit: "WETH" });
+  });
   it("a trail with no rescue (setup, the Intents preflight) has no steward's view", () => {
     expect(rescueViews(trail.filter((x) => !/^bids/.test(x.what)))).toEqual([]);
   });

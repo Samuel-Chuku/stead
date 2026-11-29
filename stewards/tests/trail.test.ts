@@ -149,7 +149,7 @@ describe("the checker", () => {
       }
       throw new Error("?");
     };
-    const c = await checkTrail("x.json", f, { ethereum: ["https://e"], sepolia: [], "ethereum-copy": [], "near-mainnet": ["https://n"], "near-testnet": [] }, fetcher);
+    const c = await checkTrail("x.json", f, { ethereum: ["https://e"], sepolia: [], base: [], "ethereum-copy": [], "near-mainnet": ["https://n"], "near-testnet": [] }, fetcher);
     expect([c.confirmed, c.total, c.state.matches]).toEqual([2, 2, true]);
     expect(c.entries[0].link).toBe(`https://etherscan.io/tx/${h(1)}`);
     const md = renderTrail(c);
@@ -168,5 +168,22 @@ describe("the checker", () => {
     expect(text).not.toContain("https://e\"");
     expect(text).not.toContain("https://n\"");
     expect(text).not.toContain("read_at");
+  });
+  it("checks a Base transaction on a Base RPC only, links it on Basescan and names the chain", async () => {
+    const f: TrailFile = {
+      title: "Base run", label: "REAL FUNDS", contract: "app.near", nearNetwork: "mainnet", evmChain: "base", evmChainId: 8453, started: "2026-11-28T20:00:00Z", addresses: {},
+      entries: [entry({ chain: "base", tx: h(2), from: DEEP, to: POOL, what: "top-up" })],
+    };
+    const asked: string[] = [];
+    const fetcher = async (u: string, body: any) => {
+      asked.push(u);
+      if (body.method === "eth_getTransactionReceipt") return { result: { status: "0x1", blockNumber: "0x9" } };
+      return { result: { from: DEEP, to: POOL } };
+    };
+    const c = await checkTrail("b.json", f, { ethereum: ["https://e"], sepolia: [], base: ["https://base"], "ethereum-copy": [], "near-mainnet": ["https://n"], "near-testnet": [] }, fetcher);
+    expect([c.confirmed, c.total]).toEqual([1, 1]);
+    expect(new Set(asked)).toEqual(new Set(["https://base"]));
+    expect(c.entries[0].link).toBe(`https://basescan.org/tx/${h(2)}`);
+    expect(renderTrail(c)).toContain(`| Base [\`${h(2).slice(0, 10)}…\`](https://basescan.org/tx/${h(2)}) |`);
   });
 });

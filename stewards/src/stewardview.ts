@@ -75,6 +75,7 @@ export interface RescueView {
 }
 
 const ms = (iso: string) => Date.parse(iso);
+const chainName = (c: TrailChain) => (c === "base" ? "Base" : c === "sepolia" ? "Sepolia" : "Ethereum");
 const pick = (e: ViewEntry): Pick<Move, "at" | "chain" | "tx" | "link" | "confirmed" | "ok"> => ({ at: e.at, chain: e.chain, tx: e.tx, link: e.link, confirmed: e.confirmed, ok: e.ok });
 const isMethod = (e: ViewEntry, m: string, re: RegExp) => e.method === m || (!e.method && re.test(e.what));
 
@@ -110,7 +111,7 @@ export function rescueViews(input: ViewEntry[]): RescueView[] {
       if (!supplyE) continue; // bid, did not win (or never topped up)
       const [, amount, asset, pos] = SUPPLY.exec(supplyE.what)!;
       position ??= pos;
-      const pid = /\((\d+)\)$/.exec(pos)?.[1] ?? pos;
+      const pid = /\((\d+)\)$/.exec(pos)?.[1] ?? /^position (\d+)$/.exec(pos)?.[1] ?? pos;
       const bps = Number(BID.exec(last.what)![1]);
       const moves: Move[] = [
         { kind: "bid", title: "Bid won", detail: `Lowest premium on rescue ${rid}: ${bps} bps${mine.length > 1 ? ` (bid ${mine.length} times)` : ""}.`, actor: s, ...pick(last), figure: { value: String(bps), unit: "bps" } },
@@ -127,7 +128,7 @@ export function rescueViews(input: ViewEntry[]): RescueView[] {
       if (send || delivery) {
         capital = delivery ? "intents" : "intents-fallback";
         const quote = delivery && /\(bought with (.+)\)$/.exec(delivery.what)?.[1];
-        if (quote) moves.push({ kind: "intents-quote", title: "1Click quote", detail: `Asks 1Click for ETH on Ethereum, paid for in USDC on NEAR. Quote: ${quote}.`, actor: s, intents: true });
+        if (quote) moves.push({ kind: "intents-quote", title: "1Click quote", detail: `Asks 1Click for ETH on ${chainName(delivery.chain)}, paid for in USDC on NEAR. Quote: ${quote}.`, actor: s, intents: true });
         if (reg) moves.push({ kind: "intents-register", title: "Deposit address registered", detail: "Registers the quote's deposit address on the USDC contract on NEAR (storage deposit), so it can receive USDC.", actor: s, ...pick(reg), intents: true });
         if (send) {
           const usdc = SEND_USDC.exec(send.what)![1];
@@ -138,8 +139,8 @@ export function rescueViews(input: ViewEntry[]): RescueView[] {
           const eth = /delivers ([\d.]+) ETH/.exec(delivery.what)?.[1];
           moves.push({
             kind: "intents-delivery",
-            title: "ETH delivered on Ethereum",
-            detail: `A solver delivers ${eth ? `${eth} ETH` : `${s}'s ETH`} to ${s}'s Ethereum address${intentsSeconds !== undefined ? `, seen ${intentsSeconds} s after the USDC was sent` : ""}.`,
+            title: `ETH delivered on ${chainName(delivery.chain)}`,
+            detail: `A solver delivers ${eth ? `${eth} ETH` : `${s}'s ETH`} to ${s}'s ${chainName(delivery.chain)} address${intentsSeconds !== undefined ? `, seen ${intentsSeconds} s after the USDC was sent` : ""}.`,
             actor: delivery.actor,
             ...pick(delivery),
             intents: true,
@@ -161,11 +162,13 @@ export function rescueViews(input: ViewEntry[]): RescueView[] {
       // (a check can carry the same second as the supply, and a local copy's times are when the scan
       // saw the block: look from the bid on)
       const after = entries.filter((e) => ms(e.at) >= ms(last.at));
-      const check = after.find(
+      const checks = after.filter(
         (e) =>
           (isMethod(e, "request_verified", /^asks OutLayer for a verified reading/) && new RegExp(`reading of position ${pid}\\b`).test(e.what)) ||
           (isMethod(e, "confirm_topup", /^confirms .+'s top-up/) && e.what.startsWith(`confirms ${s}'s top-up on rescue ${rid}`)),
       );
+      // a verified market reads the position every half minute: the check is the reading that shows the top-up
+      const check = checks.find((e) => /shows the top-up/.test(e.what) && ms(e.at) >= ms(supplyE.at)) ?? checks[0];
       if (check) {
         const verified = /verified reading/.test(check.what);
         moves.push(
@@ -179,7 +182,11 @@ export function rescueViews(input: ViewEntry[]): RescueView[] {
       // how the claim closed: only entries about this position and this steward
       let outcome: StewardView["outcome"] = "open";
       const close = after.filter((e) => ms(e.at) < until);
-      const escrow = close.find((e) => isMethod(e, "confirm_escrow", /^confirms the buy-back balance/) && new RegExp(`held by position ${pid}\\b`).test(e.what));
+      const escrow = close.find(
+        (e) =>
+          (isMethod(e, "confirm_escrow", /^confirms the buy-back balance/) || (e.method === "request_verified" && /buy-back commits/.test(e.what))) &&
+          new RegExp(`held by position ${pid}\\b`).test(e.what),
+      );
       const starts = close.filter((e) => (e.method === "start_settlement" || e.method === "take_over_settlement" || /^(starts|takes over) the settlement of rescue/.test(e.what)) && e.what.endsWith(`rescue ${rid}`) && e.actor === s);
       const settleAt = close.find((e) => /^(starts|takes over) the settlement of rescue/.test(e.what) && e.what.endsWith(`rescue ${rid}`) && e.ok);
       if (escrow && (!settleAt || ms(escrow.at) < ms(settleAt.at))) {

@@ -1,7 +1,9 @@
 # Stead stewards and keeper
 
-TypeScript processes around the Stead contract on NEAR testnet (`steadfi.testnet`). They run against
-Sepolia (`STEAD_EVM=sepolia`) or a local Sepolia fork (anvil, chain id 31337, the default).
+TypeScript processes around the Stead contract on NEAR testnet (`steadfi.testnet`, and
+`multi.steadfi.testnet` for Base Sepolia). They run against Sepolia (`STEAD_EVM=sepolia`), Base Sepolia
+(`STEAD_EVM=base-sepolia`), Ethereum and Base mainnet (`ethereum`, `base`: real funds, labelled as
+such), or a local Sepolia fork (anvil, chain id 31337, the default).
 
 > **Trust labels.** On Sepolia, Aave readings (health factor, top-ups, buy-back balances) come from
 > verified OutLayer proofs; transaction nonces and settlement repays are still confirmed by a
@@ -71,6 +73,23 @@ npm run keeper                                  # long-running keeper (fork)
 npm run steward -- patient                      # one long-running steward (fork)
 STEAD_EVM=sepolia npm run keeper                # the same against Sepolia
 ```
+
+### Signing through NEAR MPC (no EVM key)
+
+With `STEWARD_SIGNER=mpc` a steward has no EVM key at all: its own NEAR account signs every EVM
+transaction through NEAR's MPC network, from its home address (path `stead-home`, the same address on
+every chain). Set the home in `STEWARD_<NAME>_HOME`; at start the bot derives it again from the MPC
+contract and refuses to run on a mismatch, and it checks every signature against the address before
+sending. Its claims are paid out to the same home. On Base Sepolia:
+
+```
+NEAR_CONTRACT_ID=multi.steadfi.testnet STEAD_EVM=base-sepolia STEAD_MARKET_ID=0 \
+  STEWARD_SIGNER=mpc STEWARD_DEEP_HOME=0x… npm run steward -- deep
+```
+
+A steward short of the collateral asset can buy it with USDC on NEAR through NEAR Intents (real on
+mainnet, delivered as ETH to its home, the gas for its top-up included; simulated on testnets, where
+NEAR Intents has no deployment).
 
 As services (containers or systemd), with restart on crash and rotated logs: [deploy/README.md](deploy/README.md).
 Run one set of keeper and stewards per market: two sets would act on the same positions.

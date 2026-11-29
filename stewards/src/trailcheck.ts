@@ -36,6 +36,7 @@ export function explorerLink(chain: TrailChain, tx: string): string {
   switch (chain) {
     case "ethereum": return `https://etherscan.io/tx/${tx}`;
     case "sepolia": return `https://sepolia.etherscan.io/tx/${tx}`;
+    case "base": return `https://basescan.org/tx/${tx}`;
     case "near-mainnet": return `https://nearblocks.io/txns/${tx}`;
     case "near-testnet": return `https://testnet.nearblocks.io/txns/${tx}`;
     default: return "";
@@ -186,7 +187,7 @@ export async function checkTrail(path: string, f: TrailFile, rpcs: Rpcs, fetcher
 const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 function row(e: CheckedEntry): string {
   const tx = e.link ? `[\`${e.tx.slice(0, 10)}…\`](${e.link})` : `\`${e.tx.slice(0, 10)}…\``;
-  const chain = e.chain.startsWith("near") ? "NEAR" : "Ethereum";
+  const chain = e.chain.startsWith("near") ? "NEAR" : e.chain === "base" ? "Base" : e.chain === "sepolia" ? "Sepolia" : "Ethereum";
   return `| ${e.at.slice(11, 19)} | ${cell(e.actor)} | ${cell(e.what)} | ${chain} ${tx} | ${e.status} |`;
 }
 /** Entries grouped by step, steps in the order they happened, each step a small table. */

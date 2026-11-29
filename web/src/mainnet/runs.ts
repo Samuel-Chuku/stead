@@ -16,7 +16,7 @@ const hms = (iso: string) => new Date(iso).toISOString().slice(11, 19);
 // the trails write arrows; the site uses words (no emoji-prone glyphs)
 const plainStep = (s: string) => s.replace(/^\d+[a-z]?:\s*/, "").replace(/\s*→\s*/g, ", ");
 const plainWhat = (s: string) => s.replace(/\s*→\s*/g, " to ");
-const chainName: Record<string, string> = { ethereum: "Ethereum", "near-mainnet": "NEAR", "near-testnet": "NEAR testnet", sepolia: "Sepolia", "ethereum-copy": "local copy" };
+const chainName: Record<string, string> = { ethereum: "Ethereum", base: "Base", "near-mainnet": "NEAR", "near-testnet": "NEAR testnet", sepolia: "Sepolia", "ethereum-copy": "local copy" };
 const ext = (href: string, label: string) => `<a class="st-textlink st-extlink" href="${href}" target="_blank" rel="noopener">${label}${icon("external", 13)}</a>`;
 
 export async function loadRuns(): Promise<WebRuns | null> {

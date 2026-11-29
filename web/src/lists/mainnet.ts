@@ -52,7 +52,7 @@ export function symbolOf(address: string): string {
 
 /** The mainnet recordings the site ships (the fallback when the live feed can't be reached); the
  *  feed records every mainnet rescue a few minutes after it ends. */
-export const MAINNET_RECORDINGS = [82, 81, 78];
+export const MAINNET_RECORDINGS = [89, 84, 82, 81, 78];
 
 let cache: { rec: Records; at: number; keepMs: number } | null = null;
 export async function loadMainnetRecords(signal: AbortSignal): Promise<Records> {

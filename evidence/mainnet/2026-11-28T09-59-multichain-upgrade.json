@@ -1,0 +1,107 @@
+{
+ "title": "The multichain upgrade of app.usestead.near and the Base market",
+ "label": "REAL FUNDS, NEAR mainnet (owner and contract transactions)",
+ "contract": "app.usestead.near",
+ "nearNetwork": "mainnet",
+ "evmChain": "base",
+ "evmChainId": 8453,
+ "started": "2026-11-28T09:59:52Z",
+ "finished": "2026-11-28T18:38:04Z",
+ "outcome": "The contract was upgraded in place (every position, rescue and claim kept; rehearsed with a rollback on testnet first), market 1 added for Aave V3 on Base with Aave's ETH gateway, verified reads extended to Base, and Ethereum's market given its gateway too.",
+ "addresses": {
+  "borrower home": "0x1ffb5ffcd075431dd56f4952f1f56d5c63770293"
+ },
+ "entries": [
+  {
+   "chain": "near-mainnet",
+   "tx": "5EtBazQyHq5yN2FAR6M6ATjQdERFrhGfVPZuyUdyqKdP",
+   "at": "2026-11-28T09:59:52Z",
+   "step": "1: upgrade",
+   "what": "deploys the multichain code and migrates the state in the same transaction (the old state plus three empty maps)",
+   "actor": "contract",
+   "ok": true,
+   "key": true,
+   "signer": "app.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "DeployContract"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "4XJXQQi24LfYxhpgpwskrc1Hxo8d1HLPGiGbswjFraFx",
+   "at": "2026-11-28T10:11:39Z",
+   "step": "1: upgrade",
+   "what": "stores the RPC keys the proof program reads with (OutLayer secret)",
+   "actor": "owner",
+   "ok": true,
+   "key": false,
+   "signer": "usestead.near",
+   "receiver": "outlayer.near",
+   "method": "store_secrets"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "2D6PC9spxRMHeSXs9SQmodvMdbERLXQi15ciXkmubbxV",
+   "at": "2026-11-28T10:14:28Z",
+   "step": "2: Base market",
+   "what": "adds market 1: Aave V3 on Base (chain 8453), WETH collateral, USDC debt, Pool 0xa238…d1c5, LT 84 %, bonus 5 %, gas cap 450,000, fee cap 1 gwei",
+   "actor": "owner",
+   "ok": true,
+   "key": true,
+   "signer": "usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "add_market"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "287X7cw7DLXCarxe6vwjg11WQpun7LbyeEF9zFwjhV6b",
+   "at": "2026-11-28T10:18:32Z",
+   "step": "2: Base market",
+   "what": "sets market 1's ETH gateway 0xa0d9…fc24 and aWETH 0xd4a0…8bb7, and caps the L1 data fee at 1e-7 ETH per transaction",
+   "actor": "owner",
+   "ok": true,
+   "key": true,
+   "signer": "usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "set_market_ext"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "6E4i2rS4Sea45w2tfVhPB6iUU3RzgwcjbyzzzGgieA2d",
+   "at": "2026-11-28T10:19:32Z",
+   "step": "2: Base market",
+   "what": "points verified reads for markets 0 and 1 at the proof program 736c6de5… (Ethereum and Base)",
+   "actor": "owner",
+   "ok": true,
+   "key": true,
+   "signer": "usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "set_verify_config"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "4YiKnqUWqbCGJgFFpfMGVLHcqUX3HS1XL2xQyhmDFR58",
+   "at": "2026-11-28T10:22:14Z",
+   "step": "3: home address",
+   "what": "registers its home address: NEAR's MPC network derives 0x1ffb…0293, the same on every chain",
+   "actor": "borrower",
+   "ok": true,
+   "key": true,
+   "signer": "borrower.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "register_home"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "78kyrfV8ME35jB8Qwi5Ehsfp1WwRySTch2vYSGRqzcsH",
+   "at": "2026-11-28T18:38:04Z",
+   "step": "4: Ethereum gateway",
+   "what": "sets market 0's ETH gateway 0xd016…5722 and aWETH 0x4d5f…14e8 (no L1 fee on Ethereum)",
+   "actor": "owner",
+   "ok": true,
+   "key": true,
+   "signer": "usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "set_market_ext"
+  }
+ ]
+}

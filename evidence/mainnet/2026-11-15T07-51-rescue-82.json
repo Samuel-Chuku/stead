@@ -1,0 +1,660 @@
+{
+ "title": "Rescue 82 on position 3 (Ethereum): the trail rebuilt after the run from the rescue's recording",
+ "label": "REAL FUNDS, Ethereum mainnet + NEAR mainnet",
+ "contract": "app.usestead.near",
+ "nearNetwork": "mainnet",
+ "evmChain": "ethereum",
+ "evmChainId": 1,
+ "started": "2026-11-15T07:50:48Z",
+ "finished": "2026-11-15T08:38:19Z",
+ "outcome": "Pooled rescue 82 on position 3: swift 0.006 WETH at 280 bps and patient 0.00366 at 282 bps topped it up (HF 1.50), two claims. The borrower's payment reached the position after the buy-back window, so the claims settled at the oracle price and the payment was refunded to the borrower.",
+ "addresses": {
+  "position 3": "0x49dcae8c18a4f3d3e902f52f14b23f8f49654937"
+ },
+ "entries": [
+  {
+   "chain": "near-mainnet",
+   "tx": "64ze63GMUNSSF15zPDBziEu73ehZGUmW7Q3jAWC7vnMD",
+   "at": "2026-11-15T07:50:48Z",
+   "step": "1: auction",
+   "what": "asks OutLayer for a verified reading of position 3: HF 1.135 < 1.15, so the contract opens auction 82 (top-up 0.0096599 WETH, $17.18; premium cap 574 bps)",
+   "actor": "keeper",
+   "ok": true,
+   "key": true,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "APgfgGRTXhprq5W1EMFdigSnLtvxhenWpg2CWQ65k1MN",
+   "at": "2026-11-15T07:51:03Z",
+   "step": "1: auction",
+   "what": "bids 400 bps on rescue 82 for 0.006 WETH",
+   "actor": "swift",
+   "ok": true,
+   "key": true,
+   "signer": "swift.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "bid"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "7jYu6HDn3Tb3tJLfWm41R94nzh3sJgr3unhz2mJqFoLB",
+   "at": "2026-11-15T07:51:22Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.135)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "BALZfW4LvzTw5qauvhvuqPHTXKDSdABbHjwDBAmbogRA",
+   "at": "2026-11-15T07:51:36Z",
+   "step": "1: auction",
+   "what": "bids 282 bps on rescue 82 for 0.006 WETH",
+   "actor": "patient",
+   "ok": true,
+   "key": true,
+   "signer": "patient.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "bid"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "Gc42TSH9PpuL6kKZpPpsAApjoiEVmbLx4mfGL7oXPMtC",
+   "at": "2026-11-15T07:51:40Z",
+   "step": "1: auction",
+   "what": "bids 280 bps on rescue 82 for 0.006 WETH",
+   "actor": "swift",
+   "ok": true,
+   "key": true,
+   "signer": "swift.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "bid"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "8mzYKoArKtp2tGDT6KQ5h29UEQU6nuq7Fd9VTjVSNWxd",
+   "at": "2026-11-15T07:51:54Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.135)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "9hpV72ZGpoXMRYoztQEDP3KstuWsYvNGE2boRMy7UmnH",
+   "at": "2026-11-15T07:52:26Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.135)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "QNwRMXPNh5s3JZgoZRZ1YZjjULeQFsh8394FuxRaHrU",
+   "at": "2026-11-15T07:52:58Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.135)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "97CZJBG9EVANocYy3XE4ZyPXfermownxRvzb47P8R9X9",
+   "at": "2026-11-15T07:53:02Z",
+   "step": "1: auction",
+   "what": "closes the auction of rescue 82: swift 0.006 at 280 bps, patient 0.0036599 at 282 bps",
+   "actor": "swift",
+   "ok": true,
+   "key": true,
+   "signer": "swift.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "close_auction"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "6fhnVbUkZCJoaQBeQptJPJdAdf8PQ5Rs2kSpC4BRus1j",
+   "at": "2026-11-15T07:53:30Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.135)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "ethereum",
+   "tx": "0xad817fcdb3c6f0a74ca0f72bd11697e343f2f11b94026e695b06a874c93c37da",
+   "at": "2026-11-15T07:53:35Z",
+   "step": "2: top-up",
+   "what": "supplies 0.0036599 WETH to Aave on behalf of position 3 (top-up)",
+   "actor": "patient",
+   "ok": true,
+   "key": true,
+   "from": "0x5cb3f550afb2d6888f98882ccd7ee7e4280de463",
+   "to": "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2",
+   "block": 26419032
+  },
+  {
+   "chain": "ethereum",
+   "tx": "0xece49402d5571c91315036e6c21bce6fc3e02a51990efbe590247ec6112ff921",
+   "at": "2026-11-15T07:53:35Z",
+   "step": "2: top-up",
+   "what": "supplies 0.006 WETH to Aave on behalf of position 3 (top-up)",
+   "actor": "swift",
+   "ok": true,
+   "key": true,
+   "from": "0x9ad8abdf093b688c7408d1b541990f3ce4b25545",
+   "to": "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2",
+   "block": 26419032
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "7AHJ7vVsrdkZFZ87cZAg76gQess1eKZRjeYAMUFB46zL",
+   "at": "2026-11-15T07:54:02Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.135)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "HCYvQffxkTCqieGD9wpZLMQrhtZBaKkNj3tPhhfps1vV",
+   "at": "2026-11-15T07:54:19Z",
+   "step": "2: top-up",
+   "what": "asks OutLayer for a verified reading of position 3: the proof shows the top-up (HF 1.500); claim 3-0-0 to swift, owed 0.006 + 0.000168 WETH; claim 3-0-1 to patient, owed 0.0036599 + 0.00010321 WETH",
+   "actor": "keeper",
+   "ok": true,
+   "key": true,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "CjGBr3mQQxf44ubMjhfGsygdnXg2fkdGtKCcaKyoK1Ea",
+   "at": "2026-11-15T07:54:52Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.500)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "33X5MC6Mkrba1wCjsy1tcsQYm4kPzsX9mrRoyTHZdQFq",
+   "at": "2026-11-15T07:55:25Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.500)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "FowHGGPCg6UpgoZZUiWeqbuXQcnZ95NU97Y8iFibD32a",
+   "at": "2026-11-15T07:55:58Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.500)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "J2hvt65CxkbdFQC7UHgxKuZb93qrfwQormjaHeGYNnUv",
+   "at": "2026-11-15T07:56:32Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.500)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "58Js12F92JZ4ijD2JzepZFkRH656ygJKWjf9vrc9zaxe",
+   "at": "2026-11-15T07:57:05Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.500)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "ethereum",
+   "tx": "0x56d7eb4ba94cfce52eba67b93a5f9cf4fc00d590b0e1cb6fcd22aba245dd3d32",
+   "at": "2026-11-15T07:57:11Z",
+   "step": "3: buy back",
+   "what": "the borrower pays 0.009931131 WETH into position 3",
+   "actor": "borrower",
+   "ok": true,
+   "key": true,
+   "from": "0x81f5321e62660e4802e306b02447682ef3742c11",
+   "to": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+   "block": 26419050
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "vZgy8XavehocSmZ2EhMLtp5A3XK1kDVhoWTjKhHVeDq",
+   "at": "2026-11-15T07:57:31Z",
+   "step": "3: buy back",
+   "what": "starts the settlement of rescue 82",
+   "actor": "patient",
+   "ok": true,
+   "key": true,
+   "signer": "patient.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "start_settlement"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "8jVAXYiN2vZEd45Gi9y4poozHZ3ZuKaomMNXfEBw6KRi",
+   "at": "2026-11-15T07:57:39Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.500)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "BmvAaofyfhKWHjiMPw7wTXNtMbquybPo8DzhuioWsvSM",
+   "at": "2026-11-15T07:58:11Z",
+   "step": "3: buy back",
+   "what": "asks OutLayer for a verified reading of position 3: the payment held by position 3 is proven, after the settlement had committed, so it is refunded to the borrower",
+   "actor": "keeper",
+   "ok": true,
+   "key": true,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "BuhNDQeLuyNfS5gUjSHxA55JfzukrFQ9dTjcpQHL7pDT",
+   "at": "2026-11-15T07:58:46Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.500)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "9FbrhootYA9Tyi35NVYmsfRegptJ2aR9bohgsBRYJ4no",
+   "at": "2026-11-15T07:59:16Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.500)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "HL5QPyi7UpVcX2JieZZk7PtizKXUT4JL4PfFmnr3zQS5",
+   "at": "2026-11-15T07:59:49Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.500)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "5hXoq9Rt8EaBcbB6yza3n66LDXKs5pW8NU75YoShSoWn",
+   "at": "2026-11-15T08:00:23Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.500)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "BDVFmrGZqmUnJWeKxdFpQwmK5UmMaapK1cJhTxn7ZXRB",
+   "at": "2026-11-15T08:00:56Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.500)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "7Kjo2KRGg13Hgd33UyUrPH5gkY8vkgKPVF6F9DCMgMxH",
+   "at": "2026-11-15T08:01:30Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 3.482)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "2Vem4LtVP98RP6pUauULSHAc1MAWtzgW5m2DRwmrtvWP",
+   "at": "2026-11-15T08:02:38Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 2.955)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "EakA9zUDj3JqRAwDy7DwCLKBCuyQK3YW7BvF3UpCYNy6",
+   "at": "2026-11-15T08:03:51Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 2.634)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "H4kwXdNBJW6STW3sFstSSNBy17xcACEtLLGPtV3kjSwK",
+   "at": "2026-11-15T08:05:02Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.524)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "5pE6zc8hhKEUXMUD1ewAde9hxSvnaFK8rnRCZwe6P3Qq",
+   "at": "2026-11-15T08:06:12Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.509)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "92nqMeu5Ve5Jtr4eQmZAB9uBTb3nCuPiNBuH8t46wgxZ",
+   "at": "2026-11-15T08:06:51Z",
+   "step": "3: buy back",
+   "what": "the settlement of rescue 82 completes",
+   "actor": "keeper",
+   "ok": true,
+   "key": true,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "confirm_nonce"
+  },
+  {
+   "chain": "ethereum",
+   "tx": "0x75a813b1a3fbe91892a8456eb23e46bcaecf0197992558ab8f1605764f4f3ef3",
+   "at": "2026-11-15T08:07:23Z",
+   "step": "3: buy back",
+   "what": "sends 0.009931130620409776 WETH to the borrower (refund)",
+   "actor": "position 3",
+   "ok": true,
+   "key": true,
+   "from": "0x49dcae8c18a4f3d3e902f52f14b23f8f49654937",
+   "to": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+   "block": 26419101
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "2kHLPFD3KJU9NLuBdWnRKPm2o9ibYsUUosdmarnhmu3W",
+   "at": "2026-11-15T08:07:26Z",
+   "step": "3: buy back",
+   "what": "asks the contract to sign position 3's next queued payout (MPC)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "confirm_nonce"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "DsUgs1Tzk14dFSCVZUtGHCY2w3wf3CgTRwk1uukK4ux5",
+   "at": "2026-11-15T08:08:16Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.500)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  },
+  {
+   "chain": "near-mainnet",
+   "tx": "3P1rzPWYKQbNVaqGS3R6PUrwYPzvXijpyES8j1NWQi5U",
+   "at": "2026-11-15T08:38:19Z",
+   "step": "watch",
+   "what": "asks OutLayer for a verified reading of position 3 (HF 1.523)",
+   "actor": "keeper",
+   "ok": true,
+   "key": false,
+   "signer": "reporter.usestead.near",
+   "receiver": "app.usestead.near",
+   "method": "request_verified"
+  }
+ ],
+ "state": {
+  "read_at": "2026-11-29T06:11:01Z",
+  "positions": {
+   "3": {
+    "id": 3,
+    "owner": "borrower.usestead.near",
+    "market_id": 0,
+    "path": "pos-3",
+    "evm_address": "0x49dcae8c18a4f3d3e902f52f14b23f8f49654937",
+    "payout": "0x81f5321e62660e4802e306b02447682ef3742c11",
+    "payout_change": null,
+    "next_nonce": 17,
+    "pending": null,
+    "health": {
+     "hf_wad": "340282366920938463463374607431768211455",
+     "collateral_base": "0",
+     "debt_base": "0",
+     "collateral_price_base": "179929513143",
+     "debt_price_base": "99982060",
+     "block": 26437234,
+     "at_ns": "1794948285921913595",
+     "source": "verified"
+    },
+    "active_auction": null,
+    "open_rescues": [],
+    "premium_cap_base": "0",
+    "premium_used_base": "0"
+   }
+  },
+  "rescues": {
+   "82": {
+    "id": 82,
+    "position_id": 3,
+    "seq": 0,
+    "state": "settled",
+    "opened_at": "1794729060127842717",
+    "closes_at": "1794729180127842717",
+    "topup_deadline": "1794729362969300894",
+    "topup_units": "9659920852372862",
+    "topup_base": "1717623250",
+    "collateral_price_base": "177809246706",
+    "debt_price_base": "99976312",
+    "cap_bps": 574,
+    "bids": [
+     {
+      "steward": "swift.usestead.near",
+      "premium_bps": 280,
+      "amount_units": "6000000000000000",
+      "bond": "100000000000000000000000",
+      "seq": 2
+     },
+     {
+      "steward": "patient.usestead.near",
+      "premium_bps": 282,
+      "amount_units": "6000000000000000",
+      "bond": "100000000000000000000000",
+      "seq": 1
+     }
+    ],
+    "members": [
+     {
+      "steward": "swift.usestead.near",
+      "premium_bps": 280,
+      "share_units": "6000000000000000",
+      "share_base": "1066855480",
+      "premium_units": "168000000000000",
+      "premium_base": "29871953",
+      "bond": "100000000000000000000000",
+      "confirmed": true,
+      "evm_tx": "verified@26419032",
+      "claim_id": "3-0-0"
+     },
+     {
+      "steward": "patient.usestead.near",
+      "premium_bps": 282,
+      "share_units": "3659920852372862",
+      "share_base": "650767770",
+      "premium_units": "103209768036914",
+      "premium_base": "18351651",
+      "bond": "100000000000000000000000",
+      "confirmed": true,
+      "evm_tx": "verified@26419032",
+      "claim_id": "3-0-1"
+     }
+    ],
+    "claims_opened_at": "1794729271039685194",
+    "settlement": {
+     "settler": "deep.usestead.near",
+     "early": false,
+     "price_base": "177809246706",
+     "collateral_base": "7051902146",
+     "debt_base": "3949067224",
+     "owed_units": "9931130620409776",
+     "owed_base": "1765846855",
+     "repay_base": "2247446048",
+     "repay_units": "22479786",
+     "repay_collateral_units": "12639646641752305",
+     "full_close": false,
+     "repay_confirmed": true,
+     "committed": true,
+     "legs": [
+      {
+       "to": "0x9ad8abdf093b688c7408d1b541990f3ce4b25545",
+       "amount": {
+        "exact": "6000000000000000"
+       },
+       "claim_id": "3-0-0",
+       "done": true
+      },
+      {
+       "to": "0x5cb3f550afb2d6888f98882ccd7ee7e4280de463",
+       "amount": {
+        "exact": "3659920852372862"
+       },
+       "claim_id": "3-0-1",
+       "done": true
+      },
+      {
+       "to": "0x26e2ab6ec0e027f01f41cf65ee5375f0692fd41d",
+       "amount": {
+        "exact": "12639646641752305"
+       },
+       "claim_id": null,
+       "done": true
+      },
+      {
+       "to": "0x9ad8abdf093b688c7408d1b541990f3ce4b25545",
+       "amount": {
+        "exact": "168000000000000"
+       },
+       "claim_id": "3-0-0",
+       "done": true
+      },
+      {
+       "to": "0x26e2ab6ec0e027f01f41cf65ee5375f0692fd41d",
+       "amount": {
+        "exact": "103209768036914"
+       },
+       "claim_id": "3-0-1",
+       "done": true
+      }
+     ],
+     "started_at": "1794729452325710242"
+    },
+    "next_bid_seq": 3
+   }
+  },
+  "claims": {},
+  "aave": {}
+ }
+}

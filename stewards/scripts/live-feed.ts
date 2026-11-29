@@ -510,8 +510,10 @@ const allRescues = (r: Reader, c: string) => allPages<any>((from, limit) => r.vi
 async function archiveLoop() {
   if (!ARCHIVE) return;
   mkdirSync(ARCHIVE, { recursive: true });
-  loadArchive();
   for (;;) {
+    // re-read the folder each round: a recording placed there by hand (one the feed couldn't
+    // record itself) joins the list without a restart
+    loadArchive();
     try {
       const nowNs = BigInt(Date.now()) * 1_000_000n;
       for (const c of [...contracts, ...archiveOnly]) {
