@@ -1,7 +1,8 @@
 //! OutLayer entry point: reads `{"position": "0x…", "block": null}` on stdin, prints the verified
 //! result (≤ 900 bytes of JSON) on stdout. The chain follows the market's tokens (Ethereum mainnet,
-//! Base, Base Sepolia or Sepolia). RPC set: the public voters of that chain plus optional keyed ones from the secret:
-//! `MAINNET_RPC_URL` / `BASE_RPC_URL` / `BASE_SEPOLIA_RPC_URL` / `SEPOLIA_RPC_URL`, several separated by commas (never printed).
+//! Base, Base Sepolia, Arbitrum, Arbitrum Sepolia or Sepolia). RPC set: the public voters of that chain plus optional keyed ones from the secret:
+//! `MAINNET_RPC_URL` / `BASE_RPC_URL` / `BASE_SEPOLIA_RPC_URL` / `ARBITRUM_RPC_URL` /
+//! `ARBITRUM_SEPOLIA_RPC_URL` / `SEPOLIA_RPC_URL`, several separated by commas (never printed).
 fn main() {
     let mut s = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).expect("stdin");
@@ -14,6 +15,8 @@ fn main() {
         1 => "MAINNET_RPC_URL",
         8453 => "BASE_RPC_URL",
         84532 => "BASE_SEPOLIA_RPC_URL",
+        42161 => "ARBITRUM_RPC_URL",
+        421614 => "ARBITRUM_SEPOLIA_RPC_URL",
         _ => "SEPOLIA_RPC_URL",
     };
     if let Ok(list) = std::env::var(var) {

@@ -27,7 +27,7 @@ pub const TRANSFER_GAS: u128 = 21_000;
 /// withdraw to the position (the borrower's gas), then one transfer per payout, each recipient
 /// paying its own transfer's gas out of what it receives. Base, Optimism, Arbitrum and Base Sepolia
 /// from Aave's address book (bgd-labs/aave-address-book, `WETH_UNDERLYING`, read 2026-11-23).
-pub const WRAPPED_NATIVE: [(u64, &str); 7] = [
+pub const WRAPPED_NATIVE: [(u64, &str); 8] = [
     (1, "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"),
     (11155111, "0xc558dbdd856501fcd9aaf1e62eae57a9f0629a3c"),
     (31337, "0xc558dbdd856501fcd9aaf1e62eae57a9f0629a3c"),
@@ -35,6 +35,8 @@ pub const WRAPPED_NATIVE: [(u64, &str); 7] = [
     (10, "0x4200000000000000000000000000000000000006"),
     (42161, "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"),
     (84532, "0x4200000000000000000000000000000000000006"),
+    // Arbitrum Sepolia: Aave's own test WETH, the token its gateway wraps into (not the chain's canonical WETH)
+    (421614, "0x1df462e2712496373a347f8ad10802a5e95f053d"),
 ];
 /// MPC derivation path of every account's home address (with the account itself as predecessor).
 pub const HOME_PATH: &str = "stead-home";

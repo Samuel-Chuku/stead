@@ -75,7 +75,7 @@ export interface RescueView {
 }
 
 const ms = (iso: string) => Date.parse(iso);
-const chainName = (c: TrailChain) => (c === "base" ? "Base" : c === "sepolia" ? "Sepolia" : "Ethereum");
+const chainName = (c: TrailChain) => (c === "base" ? "Base" : c === "arbitrum" ? "Arbitrum" : c === "sepolia" ? "Sepolia" : "Ethereum");
 const pick = (e: ViewEntry): Pick<Move, "at" | "chain" | "tx" | "link" | "confirmed" | "ok"> => ({ at: e.at, chain: e.chain, tx: e.tx, link: e.link, confirmed: e.confirmed, ok: e.ok });
 const isMethod = (e: ViewEntry, m: string, re: RegExp) => e.method === m || (!e.method && re.test(e.what));
 

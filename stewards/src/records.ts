@@ -236,3 +236,99 @@ export function linkRecords(r: Records, logs: Map<string, { events: Ev[] }>): Re
   }
   return r;
 }
+
+/** A closed or empty position (nothing on Aave, nothing waiting, no auction or claim) is re-read this
+ *  often at most, unless an activity check names it first. */
+export const POSITION_SWEEP_MS = 30 * 60_000;
+const FINAL_STATES = ["bought_back", "settled", "failed"];
+
+/** Whether a position can change on its own and is read on every refresh: anything on Aave, a
+ *  transaction waiting, an auction or a claim, or never read. */
+export function isLivePosition(p: Position): boolean {
+  if (p.pending !== null || p.active_auction !== null || p.open_rescues.length > 0 || !p.health) return true;
+  return BigInt(p.health.collateral_base) > 0n || BigInt(p.health.debt_base) > 0n;
+}
+
+type View = <T>(contract: string, method: string, args: object) => Promise<T>;
+
+/** One contract's records, kept between refreshes. A bought-back, settled or failed rescue never
+ *  changes again, nor do its claims once read after it ended: they are read once. Live rescues,
+ *  live positions and positions an activity check names are read every refresh; a closed position
+ *  every 30 minutes; new ids as they appear. Gives the same RawContract as `fetchContract`. */
+export class ContractCache {
+  private rescues = new Map<number, Rescue>();
+  private rescueFrom = 0;
+  private positions = new Map<number, { v: Position; at: number }>();
+  private nextPosition = 0;
+  private claims = new Map<string, Claim>();
+  private claimsDone = new Set<string>(); // read after their rescue ended: never change again
+  private markets = new Map<number, { v: MarketRec; at: number }>();
+  private roles?: { v: string[]; at: number };
+  constructor(readonly contract: string) {}
+
+  /** The rescue's position (for an activity naming a rescue id), if known. */
+  positionOfRescue(id: number): number | undefined {
+    return this.rescues.get(id)?.position_id;
+  }
+
+  async refresh(view: View, symbol: (address: string) => Promise<string>, touched: Set<number> | "all" = new Set(), now = Date.now()): Promise<RawContract> {
+    const c = this.contract;
+    // rescues: from the oldest one still live (everything below it is final)
+    for (let from = this.rescueFrom; ; ) {
+      const page = await view<Rescue[]>(c, "get_rescues", { from, limit: 50 });
+      for (const r of page) this.rescues.set(r.id, r);
+      if (page.length < 50) break;
+      from = page[page.length - 1].id + 1;
+    }
+    const all = [...this.rescues.values()];
+    const live = all.filter((r) => !FINAL_STATES.includes(r.state));
+    this.rescueFrom = live.length ? Math.min(...live.map((r) => r.id)) : all.length ? Math.max(...all.map((r) => r.id)) + 1 : this.rescueFrom;
+    // positions: live ones, ones with a live rescue or named by activity, the rest on the sweep
+    const hot = new Set(live.map((r) => r.position_id));
+    for (const [id, cached] of this.positions) {
+      const due = touched === "all" || touched.has(id) || hot.has(id) || isLivePosition(cached.v) || now - cached.at >= POSITION_SWEEP_MS;
+      if (!due) continue;
+      const p = await view<Position | null>(c, "get_position", { position_id: id });
+      if (p) this.positions.set(id, { v: p, at: now });
+    }
+    // new ids (positions are numbered in order and never removed)
+    for (;;) {
+      const p = await view<Position | null>(c, "get_position", { position_id: this.nextPosition });
+      if (!p) break;
+      this.positions.set(this.nextPosition, { v: p, at: now });
+      this.nextPosition++;
+    }
+    // claims: every claim of a live rescue; a finished rescue's claims once more after it ended
+    for (const r of all) {
+      const ended = FINAL_STATES.includes(r.state);
+      for (const id of r.members.map((m) => m.claim_id).filter((x): x is string => !!x)) {
+        if (this.claimsDone.has(id)) continue;
+        const cl = await view<Claim | null>(c, "get_claim", { token_id: id });
+        if (cl) this.claims.set(id, cl);
+        if (ended) this.claimsDone.add(id);
+      }
+    }
+    // markets (rarely change) and stewards: on the sweep and every 10 minutes
+    for (const id of new Set([...this.positions.values()].map((x) => x.v.market_id))) {
+      const m = this.markets.get(id);
+      if (m && now - m.at < POSITION_SWEEP_MS) continue;
+      const v = await view<{ chain_id: number; collateral: string; debt: string; collateral_decimals: number; debt_decimals: number } | null>(c, "get_market", { market_id: id });
+      if (!v) continue;
+      const sym = async (a: string) => knownSymbol(a) ?? symbol(a).catch(() => a.slice(0, 8));
+      this.markets.set(id, { v: { id, chainId: v.chain_id, collateral: v.collateral, debt: v.debt, cDec: v.collateral_decimals, dDec: v.debt_decimals, cSym: await sym(v.collateral), dSym: await sym(v.debt) }, at: now });
+    }
+    if (!this.roles || now - this.roles.at >= 10 * 60_000) {
+      const roles = await view<[string, string[], string[], boolean]>(c, "get_roles", {});
+      this.roles = { v: roles[2], at: now };
+    }
+    const byId = <T extends { id: number }>(xs: T[]) => xs.sort((a, b) => a.id - b.id);
+    return {
+      contract: c,
+      positions: byId([...this.positions.values()].map((x) => x.v)),
+      rescues: byId(all),
+      claims: [...this.claims.values()],
+      markets: byId([...this.markets.values()].map((x) => x.v)),
+      stewards: this.roles.v,
+    };
+  }
+}

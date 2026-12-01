@@ -2,15 +2,49 @@
 import { Account, JsonRpcProvider, actions } from "near-api-js";
 import { cfg, nearKey } from "./config.js";
 import { isNonceUsed, sendSigned, type TxNode } from "./txsend.js";
+import { hostOf, nodeOrder } from "./rpcs.js";
 
 export const provider = new JsonRpcProvider({ url: cfg.nearRpc });
 const txProvider = cfg.nearTxRpc === cfg.nearRpc ? provider : new JsonRpcProvider({ url: cfg.nearTxRpc });
 /** Views fail over to these, in order, when the main view RPC keeps failing (comma-separated
  *  NEAR_RPC_FALLBACK). A view is read-only, so asking another node is always safe. */
 const fallbacks = cfg.nearFallback.split(",").map((u) => u.trim()).filter((u) => u && u !== cfg.nearRpc).map((url) => new JsonRpcProvider({ url }));
+/** Transactions sent per node host since the last report (each send attempt, resends included). */
+export const txStats = new Map<string, number>();
+/** A send node that counts its sends. */
+const counted = (pr: JsonRpcProvider, url: string): TxNode => ({
+  sendTransactionUntil: (s: any, w: any) => {
+    txStats.set(hostOf(url), (txStats.get(hostOf(url)) ?? 0) + 1);
+    return (pr as any).sendTransactionUntil(s, w);
+  },
+  viewTransactionStatus: (a: any) => (pr as any).viewTransactionStatus(a),
+});
 /** Where a signed transaction goes: the tx RPC first, then the fallbacks (the same bytes each time). */
-const txNodes: TxNode[] = [txProvider, ...fallbacks.filter((f) => (f as unknown as { connection?: { url?: string } }).connection?.url !== cfg.nearTxRpc)];
+const fallbackUrls = cfg.nearFallback.split(",").map((u) => u.trim()).filter((u) => u && u !== cfg.nearRpc);
+const txNodes: TxNode[] = [counted(txProvider, cfg.nearTxRpc), ...fallbacks.map((f, i) => ({ f, url: fallbackUrls[i] })).filter((x) => x.url !== cfg.nearTxRpc).map((x) => counted(x.f, x.url))];
 const accounts = new Map<string, Account>();
+/** Views go to the main node first, then the backups in order. A node that answers "rate limited" rests
+ *  for REST_MS and the next takes its turn at once (no waiting on a throttled node). */
+const viewNodes = [{ url: cfg.nearRpc, pr: provider }, ...cfg.nearFallback.split(",").map((u) => u.trim()).filter((u) => u && u !== cfg.nearRpc).map((url) => ({ url, pr: new JsonRpcProvider({ url }) }))];
+export const REST_MS = 2 * 60_000;
+const restUntil = new Map<string, number>();
+/** Views answered per node host since the last report. */
+export const nodeStats = new Map<string, number>();
+async function askNodes<T>(fn: (pr: JsonRpcProvider) => Promise<T>): Promise<T> {
+  let last: unknown;
+  for (const n of nodeOrder(viewNodes, restUntil, Date.now())) {
+    try {
+      // a network error or a stall is retried once on the same node; a rate limit moves on at once
+      const r = await withRetry(() => withTimeout(fn(n.pr)), 2, true, false);
+      nodeStats.set(hostOf(n.url), (nodeStats.get(hostOf(n.url)) ?? 0) + 1);
+      return r;
+    } catch (e) {
+      last = e;
+      if (is429(e)) restUntil.set(n.url, Date.now() + REST_MS);
+    }
+  }
+  throw last;
+}
 
 export function account(id: string): Account {
   let a = accounts.get(id);
@@ -35,13 +69,13 @@ export function withTimeout<T>(p: Promise<T>, ms = VIEW_TIMEOUT_MS): Promise<T> 
   return Promise.race([p, new Promise<never>((_, no) => (t = setTimeout(() => no(new Error(`ETIMEDOUT: no answer in ${ms / 1000} s`)), ms)))]).finally(() => clearTimeout(t));
 }
 
-export async function withRetry<T>(fn: () => Promise<T>, tries = 8, retryNetwork = false): Promise<T> {
+export async function withRetry<T>(fn: () => Promise<T>, tries = 8, retryNetwork = false, retry429 = true): Promise<T> {
   for (let i = 0; ; i++) {
     try {
       return await fn();
     } catch (e) {
       // views also retry network errors; transactions don't (the tx may have gone through)
-      if (!(is429(e) || (retryNetwork && isNetwork(e))) || i + 1 >= tries) throw e;
+      if (!((retry429 && is429(e)) || (retryNetwork && isNetwork(e))) || i + 1 >= tries) throw e;
       await new Promise((r) => setTimeout(r, Math.min(15_000, 500 * 2 ** i) + Math.random() * 300));
     }
   }
@@ -71,8 +105,10 @@ export async function view<T>(method: string, args: Record<string, unknown> = {}
   const hit = viewCache.get(k);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.p as Promise<T>;
   viewStats.set(method, (viewStats.get(method) ?? 0) + 1);
-  const ask = (pr: JsonRpcProvider) => withRetry(() => withTimeout(pr.callFunction({ contractId: cfg.contract, method, args })), fallbacks.length ? 3 : 8, true);
-  const p = fallbacks.reduce<Promise<unknown>>((acc, fb) => acc.catch(() => ask(fb)), ask(provider));
+  // one node only: keep the old patient retries (nothing else to move on to)
+  const p = viewNodes.length > 1
+    ? askNodes((pr) => pr.callFunction({ contractId: cfg.contract, method, args }))
+    : withRetry(() => withTimeout(provider.callFunction({ contractId: cfg.contract, method, args })), 8, true);
   viewCache.set(k, { at: Date.now(), ttl: SLOW_VIEWS[method] ?? VIEW_TTL_MS, p });
   p.catch(() => viewCache.delete(k));
   return p as Promise<T>;
@@ -80,8 +116,9 @@ export async function view<T>(method: string, args: Record<string, unknown> = {}
 
 /** A view on another contract (e.g. a token's storage_balance_of): uncached, with the same fallbacks. */
 export async function viewAt<T>(contractId: string, method: string, args: Record<string, unknown> = {}): Promise<T> {
-  const ask = (pr: JsonRpcProvider) => withRetry(() => withTimeout(pr.callFunction({ contractId, method, args })), fallbacks.length ? 3 : 8, true);
-  return fallbacks.reduce<Promise<unknown>>((acc, fb) => acc.catch(() => ask(fb)), ask(provider)) as Promise<T>;
+  return (viewNodes.length > 1
+    ? askNodes((pr) => pr.callFunction({ contractId, method, args }))
+    : withRetry(() => withTimeout(provider.callFunction({ contractId, method, args })), 8, true)) as Promise<T>;
 }
 
 /** The logs of every receipt of a transaction so far (it may still be running). */
@@ -95,7 +132,12 @@ export function viewReport(periodMs: number): string {
   const total = [...viewStats.values()].reduce((a, b) => a + b, 0);
   const top = [...viewStats.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([m, n]) => `${m} ${n}`).join(", ");
   viewStats.clear();
-  return `${total} NEAR views in ${Math.round(periodMs / 60_000)} min (≈${Math.round((total * 86_400_000) / periodMs)}/day)${top ? `: ${top}` : ""}`;
+  const byNode = [...nodeStats.entries()].sort((a, b) => b[1] - a[1]).map(([h, n]) => `${h} ${n}`).join(", ");
+  nodeStats.clear();
+  const txTotal = [...txStats.values()].reduce((a, b) => a + b, 0);
+  const txByNode = [...txStats.entries()].sort((a, b) => b[1] - a[1]).map(([h, n]) => `${h} ${n}`).join(", ");
+  txStats.clear();
+  return `${total} NEAR views in ${Math.round(periodMs / 60_000)} min (≈${Math.round((total * 86_400_000) / periodMs)}/day)${top ? `: ${top}` : ""}${byNode ? ` · by node: ${byNode}` : ""} · ${txTotal} NEAR txs sent${txByNode ? ` (${txByNode})` : ""}`;
 }
 
 export interface CallResult<T = unknown> {

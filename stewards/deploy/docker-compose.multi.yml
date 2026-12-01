@@ -1,10 +1,13 @@
-# A third stack, for the multi-chain testnet contract (multi.steadfi.testnet, market 0 on Base Sepolia):
-# its keeper only (stewards run when a rescue is wanted). Its own image tag, so building it never
-# rebuilds the other stacks' bots, and its own NEAR key, so it never shares a nonce with them.
+# A third stack, for the multi-chain testnet contract (multi.steadfi.testnet: market 0 on Base Sepolia,
+# market 1 on Arbitrum Sepolia, and any market added later): one keeper serves every market, each on its
+# own chain (STEAD_MARKETS=all), and three stewards, each one process watching every market. Its own image
+# tag, so building it never rebuilds the other stacks' bots, and its own NEAR keys, so it never shares a
+# nonce with them. The stewards sign every EVM transaction through NEAR's MPC network as their own NEAR
+# account (their home address): no EVM key is on the host.
 #   cd stewards/deploy && docker compose -f docker-compose.multi.yml up -d --build
 # Secrets on the host (uid 1000, mode 600):
-#   /opt/stead/secrets-multi/.env    NEAR_RPC_URL / NEAR_TX_RPC_URL (a keyed testnet node), no EVM keys
-#   /opt/stead/secrets-multi/near/   a third NEAR key of reporter.steadfi.testnet
+#   /opt/stead/secrets-multi/.env    NEAR and EVM node keys, no EVM private keys
+#   /opt/stead/secrets-multi/near/   a NEAR key of reporter.steadfi.testnet and of each steward, used by no other stack
 name: stead-multi
 
 services:
@@ -16,9 +19,8 @@ services:
     restart: always
     command: ["scripts/keeper.ts"]
     environment:
-      STEAD_EVM: base-sepolia
+      STEAD_MARKETS: all
       NEAR_CONTRACT_ID: multi.steadfi.testnet
-      STEAD_MARKET_ID: "0"
       NEAR_REPORTER_ACCOUNT: reporter.steadfi.testnet
       NEAR_CREDENTIALS_DIR: /secrets/near
       KEEPER_INTERVAL_MS: "6000"
@@ -33,3 +35,46 @@ services:
         max-size: "10m"
         max-file: "5"
     mem_limit: 384m
+
+
+  steward-patient: &steward
+    image: stead-multi:local
+    depends_on: [keeper]
+    restart: always
+    command: ["scripts/steward.ts", "patient"]
+    environment: &stewardenv
+      STEAD_MARKETS: all
+      NEAR_CONTRACT_ID: multi.steadfi.testnet
+      NEAR_CREDENTIALS_DIR: /secrets/near
+      STEWARD_INTERVAL_MS: "3000"
+      STEWARD_IDLE_INTERVAL_MS: "10000"
+      STEWARD_RESCUE_FEED: https://live.usestead.xyz
+      AI_BASE_URL: http://ai.disabled.invalid
+      STEWARD_SIGNER: mpc
+      # risk limit per collateral token (one process serves WETH, LINK and WBTC markets)
+      STEWARD_CAPACITY: WETH:0.016,LINK:100,WBTC:0.05
+      # WETH markets: top up with the home's own ETH through Aave's gateway
+      STEWARD_TOPUP_FROM_ETH: "true"
+      STEWARD_PATIENT_HOME: "0xbED3E1e8353b833EaB4996d75A96Fe107F833329"
+      STEWARD_SWIFT_HOME: "0xAd3Ac314FC0223bAD40F7c8640861606210df288"
+      STEWARD_DEEP_HOME: "0xb40990ABA32703d7F3bb01948831F0df5B61E7b8"
+    volumes:
+      - /opt/stead/secrets-multi/.env:/app/.env:ro
+      - /opt/stead/secrets-multi/near:/secrets/near:ro
+      - /opt/stead/logs-multi:/app/stewards/logs
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    mem_limit: 384m
+  steward-swift:
+    <<: *steward
+    command: ["scripts/steward.ts", "swift"]
+  steward-deep:
+    <<: *steward
+    command: ["scripts/steward.ts", "deep"]
+    environment:
+      <<: *stewardenv
+      # deep: comfortable margins only, low premium, the full amount; bids after the others
+      STEWARD_SETTINGS: '{"spreadBps":150,"minMargin":0.03,"minTopupUsd":0,"shareFraction":1,"bidDelayS":15}'

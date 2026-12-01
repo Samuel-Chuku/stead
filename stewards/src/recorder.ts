@@ -4,7 +4,7 @@
 // own record (opened, claims opened, buy-back window, settlement), so nothing is scanned blindly.
 import { buildLog, type ClaimRecord, type Inputs, type RescueLog } from "./rescuelog.js";
 import { BLOCKSCOUT_BY_CHAIN, contractTxs, evmSentTxs, tokenSymbol, txLogs, type Reader } from "./chainread.js";
-import { transfersOnChain } from "./evmlogs.js";
+import { tokenSymbolRpc, transfersOnChain } from "./evmlogs.js";
 import { knownSymbol } from "./chains.js";
 import { HOME_PATH, addressFromDerivedKey } from "./mpccore.js";
 
@@ -43,6 +43,8 @@ export function recordingChains(contract: string, chainId: number): { nearNetwor
   if (chainId === 11155111) return { nearNetwork, evmChain: "sepolia", label: `Recorded on NEAR ${nearNetwork} and Sepolia` };
   if (chainId === 8453) return { nearNetwork, evmChain: "base", label: `Real funds, recorded on NEAR ${nearNetwork} and Base mainnet` };
   if (chainId === 84532) return { nearNetwork, evmChain: "base-sepolia", label: `Recorded on NEAR ${nearNetwork} and Base Sepolia` };
+  if (chainId === 42161) return { nearNetwork, evmChain: "arbitrum", label: `Real funds, recorded on NEAR ${nearNetwork} and Arbitrum One` };
+  if (chainId === 421614) return { nearNetwork, evmChain: "arbitrum-sepolia", label: `Recorded on NEAR ${nearNetwork} and Arbitrum Sepolia` };
   return { nearNetwork, evmChain: "fork", label: `Recorded on NEAR ${nearNetwork} and a local Sepolia fork (unverified)` };
 }
 
@@ -88,11 +90,15 @@ export async function recordRescue(rd: Reader, contract: string, rid: number, no
   const where = recordingChains(contract, market.chain_id);
   const sepolia = where.evmChain !== "fork";
   // each market's own chain: its Blockscout, or its RPCs where the explorer refuses scripts (Base)
-  const rde = { ...rd, blockscout: BLOCKSCOUT_BY_CHAIN[market.chain_id] ?? rd.blockscout };
+  // (a chain with no usable Blockscout, such as Arbitrum: symbols from the tokens themselves and no
+  // sent-transaction list; the log then times settlement legs from the transfers alone)
+  const explorer = BLOCKSCOUT_BY_CHAIN[market.chain_id];
+  const rde = { ...rd, blockscout: explorer ?? rd.blockscout };
   const transfers = sepolia ? await transfersOnChain(rd, market.chain_id, position.evm_address, Number(fromNs / 1_000_000n)) : [];
   // the position's own transactions (a settlement's legs), only when there was a settlement
-  const sent = sepolia && rescue.settlement ? await evmSentTxs(rde, position.evm_address, Number(BigInt(rescue.settlement.started_at) / 1_000_000n) - 5 * 60_000) : undefined;
-  const symbols = { collateral: knownSymbol(market.collateral) ?? (await tokenSymbol(rde, market.collateral)), debt: knownSymbol(market.debt) ?? (await tokenSymbol(rde, market.debt)) };
+  const sent = sepolia && rescue.settlement && explorer ? await evmSentTxs(rde, position.evm_address, Number(BigInt(rescue.settlement.started_at) / 1_000_000n) - 5 * 60_000) : undefined;
+  const symbolOf = (t: string) => knownSymbol(t) ?? (explorer || !sepolia ? tokenSymbol(rde, t) : tokenSymbolRpc(market.chain_id, t));
+  const symbols = { collateral: await symbolOf(market.collateral), debt: await symbolOf(market.debt) };
   // the winners' wallets, and the settler's (a steward that took over a settlement may not be a winner)
   const stewardWallets = await walletsOf(rd, contract, [...rescue.members.map((m: { steward: string }) => m.steward), ...(rescue.settlement?.settler ? [rescue.settlement.settler] : [])]);
   const inputs: Inputs = { contract, nearNetwork: where.nearNetwork, evmChain: where.evmChain, rescue, position, market, params, symbols, claims, logs, transfers, sent, stewardWallets };

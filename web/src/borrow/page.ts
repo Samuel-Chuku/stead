@@ -14,6 +14,9 @@ import { BORROW_NET, borrowForHf, buybackSend, gasReserveWei, homeTx, payloadOf,
 import { accountData, broadcast, callResult, evm, homeFees, homeOf, mpcSign, nativeBalance, steadView, tokenBalance } from "./net";
 import { openFund } from "./fund";
 import { openHomeWallet } from "./homewallet";
+import { positionGasLimit } from "../../../stewards/src/gaslimits";
+import { homeTransferGas } from "../../../stewards/src/gaslimits";
+const homeGas = (kind: "native" | "erc20", chain: string) => homeTransferGas(kind, chainByKey(chain)?.id);
 
 /** The chains each network's contract has markets on, in the order shown. */
 const LIVE_CHAINS: Record<Net, string[]> = { mainnet: ["ethereum", "base"], testnet: ["base-sepolia"] };
@@ -126,12 +129,12 @@ const link = (href: string, label: string) => (href ? `<a class="st-textlink" hr
 // ───────────── contract-signed position transactions ─────────────
 
 const STEP_LABEL: Record<string, string> = { deposit_eth: "supply ETH", approve: "approve to Aave", supply: "supply WETH", borrow: "borrow USDC", transfer_debt: "send USDC to the home address", repay: "repay", approve_gateway: "approve aWETH to the gateway", withdraw_eth: "withdraw ETH", withdraw: "withdraw", sweep_eth: "move gas ETH home" };
-const GAS_LIMIT: Record<string, bigint> = { deposit_eth: 300_000n, approve: 90_000n, supply: 320_000n, borrow: 400_000n, transfer_debt: 90_000n, repay: 300_000n, approve_gateway: 90_000n, withdraw_eth: 450_000n, withdraw: 350_000n, sweep_eth: 21_000n };
 function gasFor(name: string, m: Market) {
   const chain = chainKeyOf(m.chain_id);
   const maxFee = chain === "ethereum" ? 1_000_000_000n : 100_000_000n; // 1 gwei / 0.1 gwei ceilings
   const cap = BigInt(m.gas_limit_cap), fcap = BigInt(m.max_fee_cap);
-  const lim = GAS_LIMIT[name] < cap ? GAS_LIMIT[name] : cap;
+  // per chain: Arbitrum's limits carry its L1 allowance (gaslimits.ts); never above the market's cap
+  const lim = positionGasLimit(name, m.chain_id, cap);
   const fee = maxFee < fcap ? maxFee : fcap;
   return { gas_limit: String(lim), max_fee_per_gas: String(fee), max_priority_fee_per_gas: String(fee / 10n < 1_000_000n ? fee / 10n : 1_000_000n) };
 }
@@ -518,7 +521,7 @@ export function mountBorrow(root: HTMLElement): () => void {
         const full = u >= all;
         const plan = repayPlan(u, s.debtHeld, s.homeUsdc);
         const steps: Step[] = [];
-        if (plan.send > 0n) steps.push(homeStep(net, acct, hm, chain, () => ({ kind: "erc20", token: m.debt, to: q.evm_address, amount: plan.send }), 70_000n, `Send ${fmt(plan.send, m.debt_decimals, 2)} USDC to the position`, "From your home address.", q.id));
+        if (plan.send > 0n) steps.push(homeStep(net, acct, hm, chain, () => ({ kind: "erc20", token: m.debt, to: q.evm_address, amount: plan.send }), homeGas("erc20", chain), `Send ${fmt(plan.send, m.debt_decimals, 2)} USDC to the position`, "From your home address.", q.id));
         steps.push(positionStep(net, acct, q, m, "approve", { type: "approve", token: "debt", amount: "max" }, "Approve USDC to Aave", "So the repay can take it."));
         steps.push(positionStep(net, acct, q, m, "repay", { type: "repay", amount: full ? "max" : { exact: String(u) } }, full ? "Repay the whole debt" : `Repay ${fmt(u, m.debt_decimals, 2)} USDC`, full ? "Aave takes exactly what is owed; anything over stays at the position (Close moves it home)." : "Aave reduces the debt by this amount."));
         runSteps("Repay", steps, done);
@@ -632,7 +635,7 @@ export function mountBorrow(root: HTMLElement): () => void {
       const wrapped = await tokenBalance(chain, m.collateral, hm);
       const steps: Step[] = [];
       if (wrapped < send) steps.push(homeStep(net, acct, hm, chain, () => ({ kind: "wrap", weth: m.collateral, value: send - wrapped }), 60_000n, `Wrap ${fmt(send - wrapped, 18)} ETH`, "Your home address turns ETH into WETH.", q.id));
-      steps.push(homeStep(net, acct, hm, chain, () => ({ kind: "erc20", token: m.collateral, to: q.evm_address, amount: send }), 70_000n, `Send ${fmt(send, 18)} WETH to the position`, `Exactly what the claims are owed (${fmt(owed, 18)} WETH). The contract then pays each steward and closes the claims.`, q.id));
+      steps.push(homeStep(net, acct, hm, chain, () => ({ kind: "erc20", token: m.collateral, to: q.evm_address, amount: send }), homeGas("erc20", chain), `Send ${fmt(send, 18)} WETH to the position`, `Exactly what the claims are owed (${fmt(owed, 18)} WETH). The contract then pays each steward and closes the claims.`, q.id));
       runSteps("Buy back", steps, done);
     };
     act("close").onclick = () => {
@@ -644,7 +647,7 @@ export function mountBorrow(root: HTMLElement): () => void {
           runSteps("Close the position", [{ title: "Not enough USDC at your home address", detail: `The debt is about ${fmt(want, m.debt_decimals, 2)} USDC; your home address holds ${fmt(s.homeUsdc, m.debt_decimals, 2)}. Deposit ${fmt(plan.missing, m.debt_decimals, 2)} USDC to it (Deposit or withdraw), then close. Nothing was sent.`, run: async () => { throw new Error(`${fmt(plan.missing, m.debt_decimals, 2)} USDC short`); } }], done);
           return;
         }
-        if (plan.send > 0n) steps.push(homeStep(net, acct, hm, chain, () => ({ kind: "erc20", token: m.debt, to: q.evm_address, amount: plan.send }), 70_000n, `Send ${fmt(plan.send, m.debt_decimals, 2)} USDC to the position`, "From your home address: the debt and a hair for the interest until the repay lands (any extra comes back).", q.id));
+        if (plan.send > 0n) steps.push(homeStep(net, acct, hm, chain, () => ({ kind: "erc20", token: m.debt, to: q.evm_address, amount: plan.send }), homeGas("erc20", chain), `Send ${fmt(plan.send, m.debt_decimals, 2)} USDC to the position`, "From your home address: the debt and a hair for the interest until the repay lands (any extra comes back).", q.id));
         steps.push(positionStep(net, acct, q, m, "approve", { type: "approve", token: "debt", amount: "max" }, "Approve USDC to Aave", "So the repay can take it."));
         steps.push(positionStep(net, acct, q, m, "repay", { type: "repay", amount: "max" }, "Repay the whole debt", "Aave takes exactly what is owed."));
       }
@@ -666,7 +669,7 @@ export function mountBorrow(root: HTMLElement): () => void {
           const usdc = await tokenBalance(chain, m.debt, q.evm_address);
           if (usdc > 0n) await positionStep(net, acct, q, m, "transfer_debt", { type: "transfer_debt", amount: String(usdc) }, "", "").run(log);
           const e = await nativeBalance(chain, q.evm_address);
-          const keep = 21_000n * BigInt(gasFor("sweep_eth", m).max_fee_per_gas) * 2n + 2_000_000_000_000n;
+          const keep = BigInt(gasFor("sweep_eth", m).gas_limit) * BigInt(gasFor("sweep_eth", m).max_fee_per_gas) * 2n + 2_000_000_000_000n;
           if (e > keep) await positionStep(net, acct, q, m, "sweep_eth", { type: "sweep_eth", amount: String(e - keep) }, "", "").run(log);
           else log("No gas ETH worth moving.");
         },

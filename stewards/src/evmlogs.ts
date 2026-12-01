@@ -113,3 +113,8 @@ export async function transfersOnChain(rd: import("./chainread.js").Reader, chai
   }
   return evmTransfersRpc(chainId, address, sinceMs);
 }
+
+/** A token's symbol read from the token itself on its chain (chains whose explorer refuses scripts). */
+export async function tokenSymbolRpc(chainId: number, token: string): Promise<string> {
+  return (await client(chainId).readContract({ address: token as Address, abi: parseAbi(["function symbol() view returns (string)"]), functionName: "symbol" })) as string;
+}

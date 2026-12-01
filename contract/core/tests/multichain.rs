@@ -209,6 +209,25 @@ fn the_new_chains_wrapped_native_tokens_are_the_ones_in_aaves_address_book() {
     assert_eq!(w(10).as_deref(), Some("0x4200000000000000000000000000000000000006"));
     assert_eq!(w(84532).as_deref(), Some("0x4200000000000000000000000000000000000006"));
     assert_eq!(w(42161).as_deref(), Some("0x82af49447d8a07e3bd95bd0d56f35241523fbab1"));
+    // Arbitrum Sepolia: the WETH Aave's gateway there wraps into (its getWETHAddress(), 2026-11-30)
+    assert_eq!(w(421614).as_deref(), Some("0x1df462e2712496373a347f8ad10802a5e95f053d"));
+}
+
+#[test]
+fn an_arbitrum_sepolia_gateway_market_takes_only_aaves_test_weth() {
+    let mut s = Stead::new(OWNER, REPORTER);
+    // the chain's canonical WETH is not the token Aave's gateway there wraps into: refused
+    s.add_market(OWNER, Market { chain_id: 421614, collateral: a("0x980b62da83eff3d4576c647993b0c1d7faf17c73"), ..weth_market() }).unwrap();
+    assert!(err(s.set_market_ext(OWNER, 0, ext())).contains("wrapped-native"));
+    // Arbitrum One's WETH on an Arbitrum Sepolia market: refused
+    s.add_market(OWNER, Market { chain_id: 421614, collateral: a("0x82af49447d8a07e3bd95bd0d56f35241523fbab1"), ..weth_market() }).unwrap();
+    assert!(err(s.set_market_ext(OWNER, 1, ext())).contains("wrapped-native"));
+    // Aave's test WETH: accepted
+    s.add_market(OWNER, Market { chain_id: 421614, collateral: a("0x1df462e2712496373a347f8ad10802a5e95f053d"), ..weth_market() }).unwrap();
+    s.set_market_ext(OWNER, 2, ext()).unwrap();
+    // and that test WETH is no wrapped-native token on Arbitrum One
+    s.add_market(OWNER, Market { chain_id: 42161, collateral: a("0x1df462e2712496373a347f8ad10802a5e95f053d"), ..weth_market() }).unwrap();
+    assert!(err(s.set_market_ext(OWNER, 3, ext())).contains("wrapped-native"));
 }
 
 // ── home addresses ──

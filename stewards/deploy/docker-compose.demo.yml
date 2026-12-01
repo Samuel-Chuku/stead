@@ -19,18 +19,16 @@ x-bot: &bot
     # market 1: Sepolia LINK/DAI (800k gas cap; an account's first Aave borrow needs ~514k);
     # market 2: WBTC/DAI (8-decimal collateral, 600k cap). Pick with DEMO_MARKET_ID at `up` time.
     STEAD_MARKET_ID: "${DEMO_MARKET_ID:-1}"
-    # Neither stack shares a rate limit with the other: the main stack uses FastNEAR for
-    # everything; this one reads from dRPC and sends transactions through a keyed RPC set as
-    # NEAR_TX_RPC_URL in the secrets .env (dRPC answers long transactions such as
-    # report_health with "Internal server error"; rpc.testnet.near.org is deprecated)
-    NEAR_RPC_URL: https://near-testnet.drpc.org
-    NEAR_RPC_FALLBACK: https://test.rpc.fastnear.com # only while dRPC is failing
+    # NEAR nodes come from the RPC plan in the secrets .env (stewards/src/rpcs.ts): the keyed
+    # testnet node first, public ones as backups. Nothing set here, so the plan applies.
     NEAR_CREDENTIALS_DIR: /secrets/near
     KEEPER_INTERVAL_MS: "6000"
     STEWARD_INTERVAL_MS: "5000"
     # no rescue live on this market: poll every 10 s (a new auction is seen ≤ 10 s after it opens,
     # well inside its 45 s); full speed again as soon as one is live
     STEWARD_IDLE_INTERVAL_MS: "10000"
+    # the rescue list from the live feed in this stack, one shared read; NEAR directly whenever it is down or stale
+    STEWARD_RESCUE_FEED: http://live-feed:8788
     # the stewards join through register_steward and mint test tokens on first start
     STEWARD_FUND_ON_START: "true"
     AI_BASE_URL: https://cloud-api.near.ai/v1
@@ -120,6 +118,8 @@ services:
       STEAD_EVM: sepolia
     volumes:
       - /opt/stead/state-mainnet:/app/state
+      # the keyed mainnet EVM nodes (the RPC plan), shared with the live feed; public nodes otherwise
+      - /opt/stead/secrets-live/.env:/app/.env:ro
     mem_limit: 384m
   # the site (usestead.xyz and app.usestead.xyz): the built front end (web/dist), served read-only
   web:

@@ -39,7 +39,8 @@ function rpcs(): Rpcs {
   return {
     ethereum: uniq([...list("MAINNET_RPC_URL", "MAINNET_RPC_FALLBACK"), "https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"]),
     sepolia: uniq([...list("SEPOLIA_RPC_URL", "SEPOLIA_RPC_FALLBACK"), "https://ethereum-sepolia-rpc.publicnode.com", "https://1rpc.io/sepolia", "https://sepolia.gateway.tenderly.co"]),
-    base: uniq([...list("BASE_RPC_URL"), "https://base-rpc.publicnode.com", "https://mainnet.base.org"]),
+    base: uniq([...list("BASE_RPC_URL", "BASE_RPC_FALLBACK"), "https://base-rpc.publicnode.com", "https://mainnet.base.org"]),
+    arbitrum: uniq([...list("ARBITRUM_RPC_URL", "ARBITRUM_RPC_FALLBACK"), "https://arbitrum-one-rpc.publicnode.com", "https://arb1.arbitrum.io/rpc"]),
     "ethereum-copy": [argAfter("--copy-rpc") ?? "http://127.0.0.1:8546"],
     // archival first: a regular node forgets transactions after a few days
     "near-mainnet": uniq(["https://archival-rpc.mainnet.fastnear.com", ...list("MAINNET_NEAR_RPC_URL", "MAINNET_NEAR_RPC_FALLBACK"), "https://rpc.mainnet.near.org"]),

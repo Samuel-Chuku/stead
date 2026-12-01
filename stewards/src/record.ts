@@ -8,7 +8,7 @@ import { dirname } from "node:path";
 import { decodeFunctionData, parseAbi, type Hex, type PublicClient } from "viem";
 import { callListeners, type CallRecord } from "./near.js";
 
-export type TrailChain = "near-mainnet" | "near-testnet" | "ethereum" | "sepolia" | "base" | "ethereum-copy";
+export type TrailChain = "near-mainnet" | "near-testnet" | "ethereum" | "sepolia" | "base" | "arbitrum" | "ethereum-copy";
 
 export interface TrailEntry {
   chain: TrailChain;

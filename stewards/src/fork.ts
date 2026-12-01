@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createPublicClient, createWalletClient, createTestClient, http, fallback, parseAbi, defineChain, keccak256, encodeAbiParameters, toHex,
-  type Hex, type Address, type PublicClient, type WalletClient,
+  type Hex, type Address, type PublicClient, type WalletClient, type Chain, type Transport,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { cfg, REPO } from "./config.js";
@@ -22,6 +22,11 @@ export const fork = defineChain({
 const evmTransport = () => (cfg.evmFallback.length ? fallback([cfg.forkRpc, ...cfg.evmFallback.filter((u) => u !== cfg.forkRpc)].map((u) => http(u))) : http(cfg.forkRpc));
 export const pub: PublicClient = createPublicClient({ chain: fork, transport: evmTransport() }) as PublicClient;
 export const test = createTestClient({ chain: fork, mode: "anvil", transport: http(cfg.forkRpc) });
+
+/** Which chain a write, a faucet mint or a balance check runs on: the configured chain unless a
+ *  market's own chain is given (chain.ts › onOf). */
+export type On = { pub: PublicClient; chain: Chain; transport: () => Transport; evm: string; faucet?: Address };
+export const DEFAULT_ON: On = { pub, chain: fork, transport: () => evmTransport(), evm: cfg.evm, faucet: cfg.aave.faucet };
 
 export const poolAbi = parseAbi([
   "function getUserAccountData(address) view returns (uint256 totalCollateralBase, uint256 totalDebtBase, uint256 availableBorrowsBase, uint256 currentLiquidationThreshold, uint256 ltv, uint256 healthFactor)",
@@ -48,15 +53,15 @@ export const E8 = 10n ** 8n;
 export const MAX = 2n ** 256n - 1n;
 const U128_MAX = 2n ** 128n - 1n;
 
-export function wallet(key: Hex): WalletClient & { address: Address } {
+export function wallet(key: Hex, on: On = DEFAULT_ON): WalletClient & { address: Address } {
   const account = privateKeyToAccount(key);
-  const w = createWalletClient({ account, chain: fork, transport: evmTransport() }); // local key signs; any RPC can broadcast
+  const w = createWalletClient({ account, chain: on.chain, transport: on.transport() }); // local key signs; any RPC can broadcast
   return Object.assign(w, { address: account.address });
 }
 
 /** The same wallet, MPC-signed as `nearAccount` (its home address): no EVM private key. */
-export function mpcHomeWallet(nearAccount: string, address: Address): WalletClient & { address: Address } {
-  return mpcWallet(nearAccount, address, fork, evmTransport(), mpcSigner(mpcAccount(cfg.nearNetwork as "mainnet" | "testnet")));
+export function mpcHomeWallet(nearAccount: string, address: Address, on: On = DEFAULT_ON): WalletClient & { address: Address } {
+  return mpcWallet(nearAccount, address, on.chain, on.transport(), mpcSigner(mpcAccount(cfg.nearNetwork as "mainnet" | "testnet")));
 }
 
 /** Gas for a write: the estimate plus 30 %. Sending the bare estimate let an Aave supply on mainnet
@@ -65,12 +70,12 @@ export function mpcHomeWallet(nearAccount: string, address: Address): WalletClie
 export const withHeadroom = (estimate: bigint) => (estimate * 13n) / 10n;
 
 /** Send a contract write and wait for its receipt; returns the tx hash. */
-export async function write(w: WalletClient, address: Address, abi: any, functionName: string, args: unknown[], onSent?: (hash: Hex) => void, value?: bigint): Promise<Hex> {
+export async function write(w: WalletClient, address: Address, abi: any, functionName: string, args: unknown[], onSent?: (hash: Hex) => void, value?: bigint, on: On = DEFAULT_ON): Promise<Hex> {
   const v = value ? { value } : {}; // ETH sent with the call (e.g. Aave's gateway depositETH)
-  const est = await pub.estimateContractGas({ address, abi, functionName, args, account: w.account!, ...v } as any);
-  const hash = await w.writeContract({ address, abi, functionName, args, account: w.account!, chain: fork, gas: withHeadroom(est), ...v } as any);
+  const est = await on.pub.estimateContractGas({ address, abi, functionName, args, account: w.account!, ...v } as any);
+  const hash = await w.writeContract({ address, abi, functionName, args, account: w.account!, chain: on.chain, gas: withHeadroom(est), ...v } as any);
   onSent?.(hash);
-  const r = await pub.waitForTransactionReceipt({ hash });
+  const r = await on.pub.waitForTransactionReceipt({ hash });
   if (r.status !== "success") throw new Error(`${functionName} reverted (${hash})`);
   return hash;
 }
@@ -98,13 +103,13 @@ export async function fundEth(who: Address, eth = 10n) {
 
 /** Sepolia: mint test tokens from Aave's faucet (permissionless). A local copy of Ethereum: write
  *  the token balance directly (fork only). A real chain without a faucet: funded by hand. */
-export async function faucet(w: WalletClient, token: Address, to: Address, units: bigint): Promise<void> {
+export async function faucet(w: WalletClient, token: Address, to: Address, units: bigint, on: On = DEFAULT_ON): Promise<void> {
   // a local fork sets the balance directly (any token, any amount); the faucet is for real Sepolia
-  if (cfg.evm === "fork") return deal(token, to, (await balance(token, to)) + units);
-  if (!cfg.aave.faucet) throw new Error("no test-token faucet on this chain: fund the wallet by hand");
+  if (on.evm === "fork") return deal(token, to, (await balance(token, to)) + units);
+  if (!on.faucet) throw new Error("no test-token faucet on this chain: fund the wallet by hand");
   const max = 10_000n * E18; // faucet per-call limit
   for (let left = units; left > 0n; left -= left > max ? max : left) {
-    await write(w, cfg.aave.faucet, faucetAbi, "mint", [token, to, left > max ? max : left]);
+    await write(w, on.faucet, faucetAbi, "mint", [token, to, left > max ? max : left], undefined, undefined, on);
   }
 }
 
@@ -129,13 +134,14 @@ export async function deal(token: Address, to: Address, amount: bigint): Promise
 }
 
 /** Ensure `who` holds at least `units` of `token` (mints the shortfall). */
-export async function ensureTokens(w: WalletClient & { address: Address }, token: Address, units: bigint) {
-  const have = await balance(token, w.address);
+export async function ensureTokens(w: WalletClient & { address: Address }, token: Address, units: bigint, on: On = DEFAULT_ON) {
+  const bal = () => on.pub.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [w.address] }) as Promise<bigint>;
+  const have = await bal();
   if (have >= units) return;
-  await faucet(w, token, w.address, units - have);
+  await faucet(w, token, w.address, units - have, on);
   // a load-balanced public RPC can answer from a node that hasn't seen the mint yet: wait until the
   // balance shows it, so the next transfer isn't simulated against the old balance
-  for (let i = 0; i < 20 && (await balance(token, w.address)) < units; i++) await new Promise((r) => setTimeout(r, 1500));
+  for (let i = 0; i < 20 && (await bal()) < units; i++) await new Promise((r) => setTimeout(r, 1500));
 }
 
 const mockAddr = () => readFileSync(join(REPO, "fork", "state", "mock.addr"), "utf8").trim() as Address;

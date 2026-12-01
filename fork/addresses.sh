@@ -12,3 +12,8 @@ export DAI=0xFF34B3d4Aee8ddCd6F9AFFFB6Fe49bD371b8a357
 export V_DAI=0x22675C506A8FC26447aFFfa33640f6af5d4D4cF0
 # anvil dev account #0: public, well-known test account; only ever used on the local fork
 export FORK_ADMIN=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+# WETH/USDC market (checked live 2026-12-01: Pool reserve list, symbols; the gateway wraps this WETH)
+export WETH=0xC558DBdd856501FCd9aaF1E62eae57A9F0629a3c
+export A_WETH=0x5b071b590a59395fE4025A0Ccc1FcC931AAc1830
+export USDC=0x94a9D9AC8a22534E3FaCa9F4e7F2E2cf85d5E4C8
+export AAVE_WETH_GATEWAY=0x387d311e47e80b498169e6fb51d3193167d89F7D

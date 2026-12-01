@@ -4,6 +4,7 @@ import { readFileSync, existsSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { routingPlan } from "./rpcs.js";
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ENV_FILE = join(REPO, ".env");
@@ -18,22 +19,72 @@ function parseEnv(text: string): Record<string, string> {
 }
 
 const fileEnv = existsSync(ENV_FILE) ? parseEnv(readFileSync(ENV_FILE, "utf8")) : {};
+/** RPC node lists built from the provider keys (rpcs.ts); a name set directly in .env wins. */
+const plan = routingPlan((n) => process.env[n] || fileEnv[n] || undefined);
+/** A setting: the environment, then .env, then the RPC plan. */
+const setting = (n: string): string | undefined => [process.env[n], fileEnv[n], plan[n]].find((x) => x !== undefined && x !== "");
 /** EVM side: "fork" (a local anvil copy), "sepolia" (testnet), "ethereum" (mainnet, real funds),
- *  "base-sepolia" (testnet) or "base" (Base mainnet, real funds). */
-const EVMS = ["sepolia", "ethereum", "base-sepolia", "base"] as const;
+ *  "base-sepolia" (testnet), "base" (Base mainnet, real funds), "arbitrum-sepolia" (testnet) or
+ *  "arbitrum" (Arbitrum One, real funds). */
+const EVMS = ["sepolia", "ethereum", "base-sepolia", "base", "arbitrum-sepolia", "arbitrum"] as const;
 const EVM = (EVMS as readonly string[]).includes(process.env.STEAD_EVM ?? "") ? (process.env.STEAD_EVM as (typeof EVMS)[number]) : "fork";
 /** Which Aave deployment the EVM side talks to: Sepolia (default, and the local fork), Ethereum
  *  (STEAD_AAVE=ethereum, or Ethereum mainnet), or the chain's own on Base and Base Sepolia. */
-export const AAVE_BOOK: "sepolia" | "ethereum" | "base" | "base-sepolia" =
-  EVM === "base" || EVM === "base-sepolia" ? EVM : process.env.STEAD_AAVE === "ethereum" || EVM === "ethereum" ? "ethereum" : "sepolia";
+export const AAVE_BOOK: "sepolia" | "ethereum" | "base" | "base-sepolia" | "arbitrum" | "arbitrum-sepolia" =
+  EVM === "base" || EVM === "base-sepolia" || EVM === "arbitrum" || EVM === "arbitrum-sepolia" ? EVM : process.env.STEAD_AAVE === "ethereum" || EVM === "ethereum" ? "ethereum" : "sepolia";
 if (EVM === "sepolia" && AAVE_BOOK === "ethereum") throw new Error("STEAD_EVM=sepolia with the Ethereum address book: pick one chain");
-const BOOK_FILE = { sepolia: "addresses.sh", ethereum: "addresses-ethereum.sh", base: "addresses-base.sh", "base-sepolia": "addresses-base-sepolia.sh" }[AAVE_BOOK];
+const BOOK_FILE = { sepolia: "addresses.sh", ethereum: "addresses-ethereum.sh", base: "addresses-base.sh", "base-sepolia": "addresses-base-sepolia.sh", arbitrum: "addresses-arbitrum.sh", "arbitrum-sepolia": "addresses-arbitrum-sepolia.sh" }[AAVE_BOOK];
 const book = parseEnv(readFileSync(join(REPO, "fork", BOOK_FILE), "utf8"));
-/** Chains where money is real (Ethereum and Base mainnet). */
-export const REAL_FUNDS = EVM === "ethereum" || EVM === "base";
+/** Chains where money is real (Ethereum, Base and Arbitrum One). */
+export const REAL_FUNDS = EVM === "ethereum" || EVM === "base" || EVM === "arbitrum";
+
+/** An EVM side the bots can serve. */
+export type EvmKind = "fork" | (typeof EVMS)[number];
+export const EVM_CHAIN_ID: Record<Exclude<EvmKind, "fork">, number> = { sepolia: 11155111, ethereum: 1, base: 8453, "base-sepolia": 84532, arbitrum: 42161, "arbitrum-sepolia": 421614 };
+/** The EVM side of a chain id (a market's `chain_id`), or undefined for a chain the bots don't serve. */
+export const evmOfChain = (chainId: number): EvmKind | undefined =>
+  (Object.entries(EVM_CHAIN_ID).find(([, id]) => id === chainId)?.[0] as EvmKind | undefined) ?? (chainId === 31337 ? "fork" : undefined);
+const RPC_VARS: Record<EvmKind, [string, string, string]> = {
+  sepolia: ["SEPOLIA_RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com", "SEPOLIA_RPC_FALLBACK"],
+  ethereum: ["MAINNET_RPC_URL", "https://ethereum-rpc.publicnode.com", "MAINNET_RPC_FALLBACK"],
+  base: ["BASE_RPC_URL", "https://mainnet.base.org", "BASE_RPC_FALLBACK"],
+  "base-sepolia": ["BASE_SEPOLIA_RPC_URL", "https://sepolia.base.org", "BASE_SEPOLIA_RPC_FALLBACK"],
+  arbitrum: ["ARBITRUM_RPC_URL", "https://arb1.arbitrum.io/rpc", "ARBITRUM_RPC_FALLBACK"],
+  "arbitrum-sepolia": ["ARBITRUM_SEPOLIA_RPC_URL", "https://sepolia-rollup.arbitrum.io/rpc", "ARBITRUM_SEPOLIA_RPC_FALLBACK"],
+  fork: ["FORK_RPC_URL", "http://127.0.0.1:8545", ""],
+};
+/** Public fallbacks per chain when the plan sets none (tested 2026-11-08 / -28 / -30). */
+const RPC_DEFAULT_FALLBACK: Record<EvmKind, string> = {
+  ethereum: "https://eth.drpc.org,https://ethereum-rpc.publicnode.com,https://eth-mainnet.public.blastapi.io,https://rpc.mevblocker.io",
+  sepolia: "",
+  base: "https://base.gateway.tenderly.co,https://base.drpc.org,https://base-mainnet.public.blastapi.io,https://base-rpc.publicnode.com",
+  "base-sepolia": "https://base-sepolia-rpc.publicnode.com,https://84532.rpc.thirdweb.com,https://base-sepolia.drpc.org",
+  arbitrum: "https://arbitrum-one-rpc.publicnode.com,https://42161.rpc.thirdweb.com,https://1rpc.io/arb,https://arbitrum-one.public.blastapi.io",
+  "arbitrum-sepolia": "https://arbitrum-sepolia-rpc.publicnode.com,https://421614.rpc.thirdweb.com,https://arbitrum-sepolia.drpc.org",
+  fork: "",
+};
+/** A chain's EVM nodes: the main one, then its fallbacks (one list per chain: a mainnet URL never serves a testnet). */
+export function evmNodesFor(evm: EvmKind): { main: string; fallback: string[] } {
+  const [v, def, fb] = RPC_VARS[evm];
+  const main = env(v, def);
+  const fallback = evm === "fork" ? [] : (setting(fb) ?? RPC_DEFAULT_FALLBACK[evm]).split(",").map((u) => u.trim()).filter(Boolean);
+  return { main, fallback };
+}
+/** A chain's Aave address book (Ethereum's book also serves the local copy that rehearses Ethereum). */
+export type AaveBookName = "sepolia" | "ethereum" | "base" | "base-sepolia" | "arbitrum" | "arbitrum-sepolia";
+const BOOK_FILES: Record<AaveBookName, string> = { sepolia: "addresses.sh", ethereum: "addresses-ethereum.sh", base: "addresses-base.sh", "base-sepolia": "addresses-base-sepolia.sh", arbitrum: "addresses-arbitrum.sh", "arbitrum-sepolia": "addresses-arbitrum-sepolia.sh" };
+export function aaveBookFor(name: AaveBookName) {
+  const b = parseEnv(readFileSync(join(REPO, "fork", BOOK_FILES[name]), "utf8"));
+  return {
+    pool: b.AAVE_POOL as `0x${string}`,
+    oracle: b.AAVE_ORACLE as `0x${string}`,
+    faucet: b.AAVE_FAUCET as `0x${string}` | undefined,
+    wethGateway: b.AAVE_WETH_GATEWAY as `0x${string}` | undefined,
+  };
+}
 
 export function env(name: string, fallback?: string): string {
-  const v = [process.env[name], fileEnv[name], fallback].find((x) => x !== undefined && x !== "");
+  const v = [process.env[name], fileEnv[name], plan[name], fallback].find((x) => x !== undefined && x !== "");
   if (v === undefined || v === "") throw new Error(`missing ${name} in .env`);
   return v;
 }
@@ -44,7 +95,7 @@ export function persistEnv(name: string, value: string) {
   fileEnv[name] = value;
 }
 export function hasEnv(name: string) {
-  return Boolean(process.env[name] || fileEnv[name]);
+  return Boolean(process.env[name] || fileEnv[name] || plan[name]);
 }
 
 /** NEAR network: "testnet" (default) or "mainnet" (NEAR_NETWORK=mainnet). */
@@ -65,41 +116,21 @@ export const cfg = {
   borrower: env("NEAR_BORROWER_ACCOUNT", "borrower.steadfi.testnet"),
   /** NEAR view RPCs tried in order after nearRpc (MAINNET_NEAR_RPC_FALLBACK / NEAR_RPC_FALLBACK). */
   nearFallback: (NEAR_NETWORK === "mainnet"
-    ? process.env.MAINNET_NEAR_RPC_FALLBACK ?? fileEnv.MAINNET_NEAR_RPC_FALLBACK ?? "https://rpc.mainnet.fastnear.com,https://near.drpc.org,https://rpc.mainnet.near.org"
-    : process.env.NEAR_RPC_FALLBACK ?? fileEnv.NEAR_RPC_FALLBACK ?? ""),
+    ? setting("MAINNET_NEAR_RPC_FALLBACK") ?? "https://rpc.mainnet.fastnear.com,https://near.drpc.org,https://rpc.mainnet.near.org"
+    : setting("NEAR_RPC_FALLBACK") ?? ""),
   credentialsDir: (NEAR_NETWORK === "mainnet" ? join(homedir(), ".near-credentials", "mainnet") : env("NEAR_CREDENTIALS_DIR", join(homedir(), ".near-credentials", "testnet"))).replace(/^~/, homedir()),
   /** EVM side: "fork" (local anvil copy, TEMPORARY reporter), "sepolia" (real testnet, readings
    *  verified on OutLayer) or "ethereum" (mainnet, real funds). Set STEAD_EVM. */
-  evm: EVM as "fork" | "sepolia" | "ethereum" | "base-sepolia" | "base",
+  evm: EVM as "fork" | "sepolia" | "ethereum" | "base-sepolia" | "base" | "arbitrum-sepolia" | "arbitrum",
   /** A real public chain (blocks arrive on their own; RPC answers can lag), not the local copy. */
   realChain: EVM !== "fork",
-  forkRpc: EVM === "sepolia"
-    ? env("SEPOLIA_RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com")
-    : EVM === "ethereum"
-      ? env("MAINNET_RPC_URL", "https://ethereum-rpc.publicnode.com")
-      : EVM === "base"
-        ? env("BASE_RPC_URL", "https://mainnet.base.org")
-        : EVM === "base-sepolia"
-          ? env("BASE_SEPOLIA_RPC_URL", "https://sepolia.base.org")
-          : env("FORK_RPC_URL", "http://127.0.0.1:8545"),
-  chainId: { sepolia: 11155111, ethereum: 1, base: 8453, "base-sepolia": 84532, fork: 0 }[EVM] || Number(env("FORK_CHAIN_ID", "31337")),
+  forkRpc: evmNodesFor(EVM).main,
+  chainId: (EVM === "fork" ? 0 : EVM_CHAIN_ID[EVM]) || Number(env("FORK_CHAIN_ID", "31337")),
   /** Real chains: more EVM RPCs tried in order when the first fails, one list per chain so a
    *  mainnet URL can never serve Sepolia (MAINNET_RPC_FALLBACK / SEPOLIA_RPC_FALLBACK, comma-separated).
    *  Ethereum mainnet defaults to public RPCs tested 2026-11-08. Reads and broadcasting an
    *  already-signed transaction are safe to retry elsewhere. */
-  evmFallback: (EVM === "ethereum"
-    ? process.env.MAINNET_RPC_FALLBACK ?? fileEnv.MAINNET_RPC_FALLBACK ?? "https://eth.drpc.org,https://ethereum-rpc.publicnode.com,https://eth-mainnet.public.blastapi.io,https://rpc.mevblocker.io"
-    : EVM === "sepolia"
-      ? process.env.SEPOLIA_RPC_FALLBACK ?? fileEnv.SEPOLIA_RPC_FALLBACK ?? ""
-      : EVM === "base"
-        // public Base RPCs tested 2026-11-28 (headers agree; these also serve recent logs and proofs)
-        ? process.env.BASE_RPC_FALLBACK ?? fileEnv.BASE_RPC_FALLBACK ?? "https://base.gateway.tenderly.co,https://base.drpc.org,https://base-mainnet.public.blastapi.io,https://base-rpc.publicnode.com"
-        : EVM === "base-sepolia"
-          ? process.env.BASE_SEPOLIA_RPC_FALLBACK ?? fileEnv.BASE_SEPOLIA_RPC_FALLBACK ?? "https://base-sepolia-rpc.publicnode.com,https://84532.rpc.thirdweb.com,https://base-sepolia.drpc.org"
-          : "")
-    .split(",")
-    .map((u) => u.trim())
-    .filter((u) => u && EVM !== "fork"),
+  evmFallback: evmNodesFor(EVM).fallback,
   // Sepolia: market 2 (gas cap 670k, set from live measurements); market 1 is legacy (500k, too low for a first borrow)
   marketId: Number(env("STEAD_MARKET_ID", EVM === "sepolia" ? "2" : "0")),
   aave: {

@@ -11,6 +11,8 @@ import { checkAddress, sendAllNative, type Net } from "./logic";
 import { homeFees, nativeBalance, tokenBalance } from "./net";
 import { dialogBehaviour, esc, homeStep, runSteps, short } from "./page";
 import { openHomeDeposit } from "./fund";
+import { homeTransferGas } from "../../../stewards/src/gaslimits";
+const homeGas = (kind: "native" | "erc20", chain: string) => homeTransferGas(kind, chainByKey(chain)?.id);
 
 type Opts = { net: Net; account: string; home: Address; onDone: () => void };
 const CHAINS_BY_NET: Record<Net, ChainKey[]> = { mainnet: ["base", "ethereum"], testnet: ["base-sepolia"] };
@@ -130,7 +132,7 @@ export function openHomeWallet(o: Opts) {
       if (b.token) amt.value = formatUnits(b.value, b.decimals);
       else {
         const f = await homeFees(b.chain, home);
-        amt.value = formatUnits(sendAllNative(b.value, 21_000n, f.maxFeePerGas, b.chain), 18);
+        amt.value = formatUnits(sendAllNative(b.value, homeGas("native", b.chain), f.maxFeePerGas, b.chain), 18);
       }
       update();
     };
@@ -144,7 +146,7 @@ export function openHomeWallet(o: Opts) {
       runSteps(
         "Withdraw from your home address",
         [
-          homeStep(net, account, home, b.chain, () => (b.token ? { kind: "erc20", token: b.token, to: r.address, amount: value } : { kind: "native", to: r.address, value }), b.token ? 70_000n : 21_000n, `Send ${fmt(value, b.decimals)} ${b.symbol} on ${cname}`, `To <span class="st-mono">${esc(r.address)}</span> (${esc(short(r.address))}). From your home address ${esc(short(home))}.`),
+          homeStep(net, account, home, b.chain, () => (b.token ? { kind: "erc20", token: b.token, to: r.address, amount: value } : { kind: "native", to: r.address, value }), homeGas(b.token ? "erc20" : "native", b.chain), `Send ${fmt(value, b.decimals)} ${b.symbol} on ${cname}`, `To <span class="st-mono">${esc(r.address)}</span> (${esc(short(r.address))}). From your home address ${esc(short(home))}.`),
         ],
         o.onDone,
       );

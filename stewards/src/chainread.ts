@@ -1,20 +1,26 @@
 // Public, read-only chain readers shared by the rescue recorder and the live feed.
-// NEAR: NearBlocks v3 (transaction lists), NEAR RPC (views, tx status, blocks), neardata (whole
+// NEAR: FastNEAR's transaction API (transaction lists; NearBlocks v3 as the fallback), NEAR RPC (views, tx status, blocks), neardata (whole
 // blocks with receipt outcomes). Sepolia: Blockscout (token transfers, token symbols).
 // No keys. Every call has a timeout and backs off on 429/5xx. Errors never carry a URL.
 import type { ChainLog, EvmSent, EvmTransfer } from "./rescuelog.js";
 
 export const NEARBLOCKS = "https://api-testnet.nearblocks.io/v3";
+/** FastNEAR's transaction API: an account's transactions newest first (200 a page) and up to 20
+ *  transactions' details a call. Free, no key; NearBlocks' free tier (6/min, 333/day) can't carry the feed. */
+export const FASTNEAR_TX = "https://tx.test.fastnear.com/v0";
 // public archival nodes, tried in turn (each rate-limits on its own)
-export const ARCHIVALS = ["https://archival-rpc.testnet.near.org", "https://archival-rpc.testnet.fastnear.com"];
+// (archival-rpc.testnet.near.org is deprecated: it answers every request with a warning)
+export const ARCHIVALS = ["https://archival-rpc.testnet.fastnear.com"];
 // regular (recent state) nodes for views of the current state; archival as the last resort
-export const RPCS = ["https://rpc.testnet.fastnear.com", ...ARCHIVALS]; // rpc.testnet.near.org answers "endpoint is deprecated"
+// dRPC's public node answers views from colony where the public archive nodes refuse it (2026-11-30)
+export const RPCS = ["https://rpc.testnet.fastnear.com", "https://near-testnet.drpc.org", ...ARCHIVALS]; // rpc.testnet.near.org answers "endpoint is deprecated"
 export const NEARDATA = "https://testnet.neardata.xyz/v0";
 export const BLOCKSCOUT = "https://eth-sepolia.blockscout.com/api/v2";
 // NEAR mainnet and Ethereum mainnet counterparts, for readers made with `net: "mainnet"` / an
 // Ethereum `blockscout` (the testnet ones above stay the default)
 export const MAINNET = {
   nearblocks: "https://api.nearblocks.io/v3",
+  fastnearTx: "https://tx.main.fastnear.com/v0",
   archivals: ["https://archival-rpc.mainnet.fastnear.com", "https://archival-rpc.mainnet.near.org"],
   rpcs: ["https://rpc.mainnet.fastnear.com", "https://rpc.mainnet.near.org"],
 };
@@ -43,7 +49,11 @@ export type Reader = {
   nodes: { current: string[]; archival: string[] };
   /** Explorer APIs this reader uses (NearBlocks for its NEAR network, Blockscout for its EVM chain). */
   nearblocks?: string;
+  /** FastNEAR's transaction API for its NEAR network (tried before NearBlocks). */
+  fastnearTx?: string;
   blockscout?: string;
+  /** POST JSON with the same timeouts and back-off as `get`. */
+  post?(url: string, body: unknown, tries?: number): Promise<any>;
 };
 
 /** `own`: the project's own NEAR testnet RPCs from .env (keyed, never printed), tried before the
@@ -64,14 +74,26 @@ export function reader(ua: string, own: { current?: string[]; archival?: string[
       await sleep(3000 * (i + 1));
     }
   }
+  async function post(url: string, body: unknown, tries = 4): Promise<any> {
+    for (let i = 0; ; i++) {
+      const r = await timed(url, { method: "POST", headers: { ...H, "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (!r) { if (i >= tries) throw new Error(`${new URL(url).host}: unreachable`); await sleep(2000 * (i + 1)); continue; }
+      if (r.ok) return r.json();
+      if (i >= tries || (r.status !== 429 && r.status < 500)) throw new Error(`${new URL(url).host}: HTTP ${r.status}`);
+      await sleep(2000 * (i + 1));
+    }
+  }
   async function rpc(method: string, params: unknown, list = nodes.archival, tries = 4): Promise<any> {
     for (let i = 0; ; i++) {
       const r = await timed(list[i % list.length], { method: "POST", headers: { ...H, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
       // some providers answer a JSON-RPC error (e.g. UNKNOWN_BLOCK) with a 4xx status: read the body either way
       const j: any = !r ? { error: { message: "unreachable" } } : await r.json().then((x: any) => (r.ok || x?.error ? x : { error: { message: `HTTP ${r.status}` } }), () => ({ error: { message: `HTTP ${r.status}` } }));
       if (!j.error) return j.result;
-      // a block that doesn't exist won't appear on another node or a retry
-      if (j.error.cause?.name === "UNKNOWN_BLOCK" && i >= 1) throw new Error(`${method}: UNKNOWN_BLOCK`);
+      // a block that doesn't exist won't appear on a retry, but a node that keeps no history answers
+      // UNKNOWN_BLOCK for any old block: give up only once every node in the list has said so
+      // (a block named by its hash always exists: a node lacking it is no answer, keep trying)
+      const byHash = typeof (params as { block_id?: unknown } | null)?.block_id === "string";
+      if (j.error.cause?.name === "UNKNOWN_BLOCK" && !byHash && i >= Math.max(1, list.length - 1)) throw new Error(`${method}: UNKNOWN_BLOCK`);
       if (i >= tries) throw new Error(`${method}: ${j.error.cause?.name ?? j.error.message ?? "error"}`);
       await sleep(i < list.length ? 200 : 1500 * (i + 1));
     }
@@ -91,12 +113,104 @@ export function reader(ua: string, own: { current?: string[]; archival?: string[
     const r = await rpc("query", callArgs(contract, method, args), nodes.current);
     return { value: JSON.parse(Buffer.from(r.result).toString()), height: Number(r.block_height) };
   }
-  return { ua, get, rpc, view, viewAt, nodes, nearblocks: main ? MAINNET.nearblocks : NEARBLOCKS, blockscout: opts.blockscout ?? BLOCKSCOUT };
+  return { ua, get, post, rpc, view, viewAt, nodes, nearblocks: main ? MAINNET.nearblocks : NEARBLOCKS, fastnearTx: main ? MAINNET.fastnearTx : FASTNEAR_TX, blockscout: opts.blockscout ?? BLOCKSCOUT };
+}
+
+/** One transaction to a contract, as the feed and the recorder use it. */
+export type TxRow = { tx: string; signer: string; tsNs: string; method: string; ok: boolean };
+/** A transaction's signer and first method never change: kept once read (bounded). */
+const txDetails = new Map<string, { signer: string; method: string }>();
+const DETAILS_MAX = 20_000;
+
+/** Signer and method of each hash, from FastNEAR's details call (20 a call), cached. */
+async function detailsOf(rd: Reader, hashes: string[]): Promise<void> {
+  const missing = [...new Set(hashes)].filter((h) => !txDetails.has(h));
+  for (let i = 0; i < missing.length; i += 20) {
+    const d = await rd.post!(`${rd.fastnearTx}/transactions`, { tx_hashes: missing.slice(i, i + 20) });
+    for (const t of d.transactions ?? []) {
+      const tr = t?.transaction;
+      if (!tr?.hash) continue;
+      const fc = (tr.actions ?? []).map((a: any) => a?.FunctionCall ?? a?.Delegate?.delegate_action?.actions?.[0]?.FunctionCall).find(Boolean);
+      txDetails.set(tr.hash, { signer: tr.signer_id, method: fc?.method_name ?? "" });
+    }
+    if (txDetails.size > DETAILS_MAX) for (const k of [...txDetails.keys()].slice(0, txDetails.size - DETAILS_MAX)) txDetails.delete(k);
+  }
+}
+
+/** One page of a contract's transactions from FastNEAR, newest first (successful and not). */
+async function fastnearPage(rd: Reader, contract: string, limit: number, resume?: string, opts: { inWindow?: (tsNs: bigint) => boolean; toHeight?: number } = {}): Promise<{ rows: TxRow[]; resume?: string }> {
+  const d = await rd.post!(`${rd.fastnearTx}/account`, { account_id: contract, is_real_receiver: true, limit, desc: true, ...(opts.toHeight ? { to_tx_block_height: opts.toHeight } : {}), ...(resume ? { resume_token: resume } : {}) });
+  const list: any[] = d.account_txs ?? [];
+  // details (signer, method) only for the transactions wanted: a long walk back pays for its window only
+  const want = (t: any) => !opts.inWindow || opts.inWindow(BigInt(t.tx_block_timestamp));
+  await detailsOf(rd, list.filter(want).map((t) => t.transaction_hash));
+  const rows = list.map((t) => {
+    const x = txDetails.get(t.transaction_hash);
+    return { tx: t.transaction_hash, signer: x?.signer ?? "", tsNs: String(t.tx_block_timestamp), method: x?.method ?? "", ok: !!t.is_success };
+  });
+  if (rows.some((r, i) => want(list[i]) && !r.signer)) throw new Error("FastNEAR: transaction details missing");
+  return { rows, resume: d.resume_token };
+}
+
+/** The contract's newest `limit` transactions, newest first: FastNEAR, else NearBlocks. */
+export async function recentTxs(rd: Reader, contract: string, limit: number): Promise<TxRow[]> {
+  if (rd.fastnearTx && rd.post) {
+    try {
+      return (await fastnearPage(rd, contract, limit)).rows;
+    } catch {
+      /* NearBlocks below */
+    }
+  }
+  const d = await rd.get(`${rd.nearblocks ?? NEARBLOCKS}/accounts/${contract}/txns?limit=${limit}`, 2);
+  return (d.data ?? []).map((t: any) => ({ tx: t.transaction_hash, signer: t.signer_account_id, tsNs: String(t.block_timestamp), method: t.actions?.[0]?.method ?? "", ok: !!t.outcomes?.status }));
 }
 
 export type Tx = { tsNs: string; tx: string; signer: string; method: string };
 /** A contract's successful transactions in [fromNs, toNs], oldest first (NearBlocks cursor walk). */
 export async function contractTxs(rd: Reader, contract: string, fromNs: bigint, toNs: bigint, signer?: string): Promise<Tx[]> {
+  if (rd.fastnearTx && rd.post) {
+    try {
+      return await contractTxsFastnear(rd, contract, fromNs, toNs, signer);
+    } catch {
+      /* NearBlocks below */
+    }
+  }
+  return contractTxsNearblocks(rd, contract, fromNs, toNs, signer);
+}
+
+/** FastNEAR walk, newest first, until before `fromNs` (at most 50 pages of 200). */
+async function contractTxsFastnear(rd: Reader, contract: string, fromNs: bigint, toNs: bigint, signer?: string): Promise<Tx[]> {
+  const rows: Tx[] = [];
+  let resume: string | undefined;
+  const inWindow = (ts: bigint) => ts >= fromNs && ts <= toNs;
+  // start near the window's end: NEAR makes a block at least every 2 s, so the head less (now − end)/2 s
+  // is still at or above the window's last block (a window ending now starts at the head)
+  let toHeight: number | undefined;
+  const behindS = Number((BigInt(Date.now()) * 1_000_000n - toNs) / 1_000_000_000n);
+  if (behindS > 600) {
+    try {
+      const head = await rd.rpc("block", { finality: "final" }, rd.nodes.current);
+      toHeight = Number(head.header.height) - Math.floor(behindS / 2);
+    } catch {
+      /* no head: walk from the newest */
+    }
+  }
+  for (let page = 0; page < 50; page++) {
+    const p = await fastnearPage(rd, contract, 200, resume, { inWindow, toHeight });
+    let stop = false;
+    for (const t of p.rows) {
+      const ts = BigInt(t.tsNs);
+      if (ts < fromNs) { stop = true; break; }
+      if (ts > toNs || !t.ok || (signer && t.signer !== signer)) continue;
+      rows.push({ tsNs: t.tsNs, tx: t.tx, signer: t.signer, method: t.method });
+    }
+    if (stop || !p.resume || !p.rows.length) return rows.reverse();
+    resume = p.resume;
+  }
+  throw new Error("FastNEAR: window too long");
+}
+
+async function contractTxsNearblocks(rd: Reader, contract: string, fromNs: bigint, toNs: bigint, signer?: string): Promise<Tx[]> {
   const rows: Tx[] = [];
   let next: string | undefined;
   for (;;) {

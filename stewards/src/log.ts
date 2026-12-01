@@ -1,5 +1,9 @@
 // One-line, timestamped, labelled output. Every line in the local fork demo carries the trust label.
-export const DEMO_LABEL = process.env.STEAD_EVM === "sepolia"
+// Multi-market mode serves several chains: the label names the NEAR network; each market's start line
+// names its chain and says when its funds are real.
+export const DEMO_LABEL = process.env.STEAD_MARKETS
+  ? `[every market of ${process.env.NEAR_CONTRACT_ID ?? "the contract"} (NEAR ${process.env.NEAR_NETWORK === "mainnet" ? "MAINNET, real funds on mainnet chains" : "testnet"}): Aave readings verified on OutLayer (TEE); nonces and settlement repays still from the TEMPORARY reporter]`
+  : process.env.STEAD_EVM === "sepolia"
   ? "[Sepolia testnet: Aave readings verified on OutLayer (TEE); nonces and settlement repays still from the TEMPORARY reporter]"
   : process.env.STEAD_EVM === "ethereum"
     ? "[Ethereum MAINNET, real funds, capped: Aave readings verified on OutLayer (TEE); nonces and settlement repays still from the TEMPORARY reporter]"
@@ -7,6 +11,10 @@ export const DEMO_LABEL = process.env.STEAD_EVM === "sepolia"
       ? "[Base MAINNET, real funds, capped: Aave readings verified on OutLayer (TEE); nonces and settlement repays still from the TEMPORARY reporter]"
       : process.env.STEAD_EVM === "base-sepolia"
         ? "[Base Sepolia testnet: Aave readings verified on OutLayer (TEE); nonces and settlement repays still from the TEMPORARY reporter]"
+      : process.env.STEAD_EVM === "arbitrum"
+        ? "[Arbitrum MAINNET, real funds, capped: Aave readings verified on OutLayer (TEE); nonces and settlement repays still from the TEMPORARY reporter]"
+      : process.env.STEAD_EVM === "arbitrum-sepolia"
+        ? "[Arbitrum Sepolia testnet: Aave readings verified on OutLayer (TEE); nonces and settlement repays still from the TEMPORARY reporter]"
         : "[unverified demo mode: local fork, TEMPORARY reporter]";
 
 const t0 = Date.now();

@@ -27,8 +27,10 @@ for (const c of chains) if (!PANEL_MARKETS[c]) throw new Error(`unknown chain ${
 
 const list = (...names: string[]) => names.flatMap((n) => (hasEnv(n) ? env(n).split(",") : [])).map((u) => u.trim()).filter(Boolean);
 const RPCS: Record<PanelMarket["chain"], string[]> = {
-  ethereum: [...new Set([...list("MAINNET_RPC_URL", "MAINNET_RPC_FALLBACK"), "https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"])],
-  base: [...new Set([...list("BASE_RPC_URL"), "https://base-rpc.publicnode.com", "https://mainnet.base.org"])],
+  // public nodes that serve the panel's 2,000-block log reads a week back (checked 2026-12-01; dRPC's
+  // free node caps a log range at 100 blocks, publicnode refuses older ranges as "archive")
+  ethereum: [...new Set([...list("MAINNET_RPC_URL", "MAINNET_RPC_FALLBACK"), "https://ethereum-rpc.publicnode.com", "https://rpc.mevblocker.io", "https://rpc.flashbots.net"])],
+  base: [...new Set([...list("BASE_RPC_URL", "BASE_RPC_FALLBACK"), "https://base-rpc.publicnode.com", "https://mainnet.base.org"])],
 };
 /** Ethereum keeps the given path; another chain adds its name before the extension. */
 const named = (path: string, c: PanelMarket["chain"]) => (c === "ethereum" ? path : path.replace(/(\.json)?$/, `-${c}.json`));

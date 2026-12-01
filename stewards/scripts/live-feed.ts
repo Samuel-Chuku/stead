@@ -7,23 +7,27 @@
 //    (neardata: one call per block with every receipt's events, timed by the block that executed it);
 //  - reads the position's token transfers on Sepolia (Blockscout);
 //  - builds each rescue's log with the same `buildLog` the recorded replays use.
-// Contract views and history go to the project's own testnet node (QUICKNODE_NEAR_TESTNET_URL in
-// .env) first, public nodes after. Serves GET /live.json and /health (CORS open). No keys used to
+// Contract views and history go to the project's own keyed nodes (the RPC plan in .env) first,
+// public nodes after. Serves GET /live.json and /health (CORS open). No keys used to
 // sign anything, no transactions. No URL is ever printed.
+import { FINAL } from "../src/rescues.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { env, hasEnv } from "../src/config.js";
 import { chainById, knownSymbol } from "../src/chains.js";
 import { transfersOnChain } from "../src/evmlogs.js";
 import { buildLog, type ChainLog, type ClaimRecord, type EvmTransfer, type RescueRecord } from "../src/rescuelog.js";
-import { buildRecords, fetchContract, linkRecords, type Records } from "../src/records.js";
+import { buildRecords, ContractCache, linkRecords, type Records } from "../src/records.js";
+import { ActivityWatch, PAGE, type TxItem } from "../src/activity.js";
 import { recordRescue, walletsOf, windowEnd } from "../src/recorder.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BLOCKSCOUT_BY_CHAIN, BLOCKSCOUT_ETHEREUM, contractTxs, evmTransfers, NEARDATA, reader, scrub, sleep, tokenSymbol, txLogs, type Reader } from "../src/chainread.js";
+import { BLOCKSCOUT_BY_CHAIN, BLOCKSCOUT_ETHEREUM, contractTxs, recentTxs, evmTransfers, NEARDATA, reader, scrub, sleep, tokenSymbol, txLogs, type Reader } from "../src/chainread.js";
 import {
   allPages, archivable, blockLogs, complete, endedAt, WAIT_COMPLETE_MS, feedRescue, followable, HOLD_ENDED_MS, isStale, modeFor, nextRead, POLL_MS, publishable, shardOf, TERMINAL, txStatusLogs,
   type FeedRescue, type LiveFeed, type LiveLog, type Mode, type NdBlock, type RescueState,
 } from "../src/livefeed.js";
+
+const FINAL_STATES = new Set(FINAL);
 
 const argv = process.argv;
 const args = (n: string) => argv.flatMap((a, i) => (a === n && argv[i + 1] ? [argv[i + 1]] : []));
@@ -44,7 +48,9 @@ const MAX_BLOCKS_PER_CYCLE = 120;
 // included up to this many blocks earlier: changed ranges are read from this far back.
 const LOOKBACK = 60;
 
-const own = hasEnv("QUICKNODE_NEAR_TESTNET_URL") ? [env("QUICKNODE_NEAR_TESTNET_URL")] : [];
+/** The keyed nodes from .env first (the RPC plan: dRPC for testnet; rpcs.ts), the public ones after. */
+const keyed = (...names: string[]) => [...new Set(names.flatMap((n) => (hasEnv(n) ? env(n).split(",") : [])).map((u) => u.trim()).filter((u) => u && !/fastnear|near\.org|drpc\.org/.test(u)))];
+const own = keyed("NEAR_RPC_URL", "NEAR_RPC_FALLBACK");
 const rd = reader("stead-live-feed", { current: own, archival: own });
 const view = (c: string, m: string, a: object) => rd.view(c, m, a);
 const followed = new Set(contracts);
@@ -52,6 +58,8 @@ const followed = new Set(contracts);
 type Entry = {
   contract: string;
   rebuilding?: boolean; // a history rebuild is under way (opening missed)
+  rebuildAt?: number; // no rebuild before this (after failures)
+  rebuildFails?: number;
   rec: RescueRecord & { state: RescueState };
   position: any;
   market: any;
@@ -276,20 +284,35 @@ async function countWatching() {
   console.log(`${new Date().toISOString()} ${n} EVM positions registered (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 }
 
+/** Per contract, every rescue from the oldest unfinished one (stalled ones included), plus rescues that
+ *  finished in the last 10 minutes, as of the last read: what a steward polls for (GET /rescues/<c>.json),
+ *  so the stewards don't each ask NEAR the same question. */
+const liveFrom = new Map<string, number>();
+const rescueList = new Map<string, { atMs: number; height: number; rescues: any[] }>();
+const recentFinal = new Map<string, { at: number; r: any }>();
+const RECENT_FINAL_MS = 10 * 60_000;
+
 async function cycle() {
   if (Date.now() - watchingAt > 10 * 60_000) await countWatching();
 
   // 1. which rescues are open (and the latest record of each followed one), with the block heights
   const heights: number[] = [];
   for (const c of contracts) {
-    let from = fromId.get(c)!;
+    // from the oldest unfinished rescue (the stewards' list), or the oldest followed one if older
+    let from = Math.min(fromId.get(c)!, liveFrom.get(c) ?? 0);
     let lowestOpen: number | null = null;
+    let lowestLive: number | null = null;
     let maxId = from - 1;
+    const seen: any[] = [];
+    let atHeight = 0;
     for (;;) {
       const { value: page, height } = (await rd.viewAt(c, "get_rescues", { from, limit: 50 })) as { value: (RescueRecord & { state: RescueState })[]; height: number };
       heights.push(height);
+      atHeight = Math.max(atHeight, height);
       for (const r of page) {
         maxId = Math.max(maxId, r.id);
+        seen.push(r);
+        if (!TERMINAL.includes(r.state) && lowestLive === null) lowestLive = r.id;
         const key = `${c}#${r.id}`;
         const follow = followable({ state: r.state, openedAtMs: Number(BigInt(r.opened_at) / 1_000_000n) }, Date.now());
         if (!TERMINAL.includes(r.state) && !follow) stalled.set(key, { key, state: r.state, openedAtMs: Number(BigInt(r.opened_at) / 1_000_000n) });
@@ -302,6 +325,14 @@ async function cycle() {
       from = page[page.length - 1].id + 1;
     }
     fromId.set(c, lowestOpen ?? maxId + 1);
+    liveFrom.set(c, lowestLive ?? maxId + 1);
+    const now = Date.now();
+    for (const r of seen) if (TERMINAL.includes(r.state) && !recentFinal.has(`${c}#${r.id}`)) recentFinal.set(`${c}#${r.id}`, { at: now, r });
+    for (const [k, v] of recentFinal) if (now - v.at > RECENT_FINAL_MS) recentFinal.delete(k);
+    const byId = new Map<number, any>();
+    for (const [k, v] of recentFinal) if (k.startsWith(`${c}#`)) byId.set(v.r.id, v.r);
+    for (const r of seen) if (lowestLive !== null && r.id >= lowestLive) byId.set(r.id, r);
+    rescueList.set(c, { atMs: now, height: atHeight, rescues: [...byId.values()].sort((a, b) => a.id - b.id) });
   }
 
   // 2. the views every rescue event changes; read blocks only when they changed
@@ -372,17 +403,26 @@ async function cycle() {
       // The opening block not read yet. A proven reading's callback can open the auction a few blocks
       // after the request, past the look-back: after 30 s, rebuild from the contract's transactions
       // (the recorder path) instead of waiting for a block that was already passed.
-      if (!e.history.length && Date.now() - openedMs > 30_000 && !e.rebuilding) {
+      // an ended rescue whose opening was never seen: nothing live to show; the recorder records it
+      if (FINAL_STATES.has(e.rec.state)) { entries.delete(key); continue; }
+      // in the background, never inside the live cycle: a slow or rate-limited transaction index must
+      // not hold up the board; failed rebuilds back off 1 → 30 min
+      if (!e.history.length && Date.now() - openedMs > 30_000 && !e.rebuilding && Date.now() >= (e.rebuildAt ?? 0)) {
         e.rebuilding = true;
-        try {
-          const txs = await contractTxs(rd, e.contract, BigInt(e.rec.opened_at) - 120_000_000_000n, BigInt(Date.now()) * 1_000_000n);
-          e.history = await txLogs(rd, e.contract, txs);
-          console.log(`${new Date().toISOString()} ${key}: opening not seen in the blocks read; rebuilt from ${txs.length} transactions`);
-        } catch (err) {
-          console.log(`${new Date().toISOString()} ${key}: rebuild failed (${(err as Error).message.slice(0, 80)}); retrying`);
-        } finally {
-          e.rebuilding = false;
-        }
+        void (async () => {
+          try {
+            const txs = await contractTxs(rd, e.contract, BigInt(e.rec.opened_at) - 120_000_000_000n, BigInt(Date.now()) * 1_000_000n);
+            e.history = await txLogs(rd, e.contract, txs);
+            console.log(`${new Date().toISOString()} ${key}: opening not seen in the blocks read; rebuilt from ${txs.length} transactions`);
+          } catch (err) {
+            e.rebuildFails = (e.rebuildFails ?? 0) + 1;
+            const waitMin = Math.min(30, 2 ** (e.rebuildFails - 1));
+            e.rebuildAt = Date.now() + waitMin * 60_000;
+            console.log(`${new Date().toISOString()} ${key}: rebuild failed (${(err as Error).message.slice(0, 80)}); next try in ${waitMin} min`);
+          } finally {
+            e.rebuilding = false;
+          }
+        })();
       }
       continue;
     }
@@ -502,8 +542,10 @@ function loadArchive() {
   archiveIndex = m;
 }
 const ENDED = new Set(["bought_back", "settled", "failed"]);
+/** A recording that failed (an explorer rate-limiting) waits 1, 2, 4 … 30 minutes before its next try. */
+const retryAt = new Map<string, { at: number; n: number }>();
 // the keyed mainnet node when one is set (the public mainnet RPCs rate-limit a recording's reads)
-const ownMainnet = hasEnv("MAINNET_NEAR_RPC_URL") ? env("MAINNET_NEAR_RPC_URL").split(",").map((u) => u.trim()).filter(Boolean) : [];
+const ownMainnet = keyed("MAINNET_NEAR_RPC_URL", "MAINNET_NEAR_RPC_FALLBACK");
 const mainnetRd = reader("stead-live-feed", { current: ownMainnet, archival: ownMainnet }, { net: "mainnet", blockscout: BLOCKSCOUT_ETHEREUM });
 const readerFor = (c: string): Reader => (c.endsWith(".near") ? mainnetRd : rd);
 const allRescues = (r: Reader, c: string) => allPages<any>((from, limit) => r.view(c, "get_rescues", { from, limit }));
@@ -523,6 +565,8 @@ async function archiveLoop() {
         const list = await allRescues(rdc, c);
         for (const r of list.sort((a, b) => b.id - a.id)) {
           if (!archivable(c, r) || existsSync(archiveFile(c, r.id))) continue;
+          const wait = retryAt.get(`${c}#${r.id}`);
+          if (wait && Date.now() < wait.at) continue;
           // its last events may still come: wait out the margin, unless the position is already quiet
           // (no payout queued, no transaction in flight): an ended rescue's story is then complete
           if (windowEnd(r, params.buyback_window_ns, nowNs) >= nowNs) {
@@ -544,7 +588,9 @@ async function archiveLoop() {
             archiveIndex.set(`${c}#${r.id}`, log as any);
             console.log(`${new Date().toISOString()} recorded ${c}#${r.id}: ${log.events.length} events, ${log.outcome}`);
           } catch (e) {
-            console.error(`${new Date().toISOString()} recording ${c}#${r.id} failed: ${scrub((e as Error).message)}`);
+            const k = `${c}#${r.id}`, n = (retryAt.get(k)?.n ?? 0) + 1;
+            retryAt.set(k, { at: Date.now() + Math.min(30, 2 ** (n - 1)) * 60_000, n });
+            console.error(`${new Date().toISOString()} recording ${k} failed (next try in ${Math.min(30, 2 ** (n - 1))} min): ${scrub((e as Error).message)}`);
           }
         }
         } catch (e) {
@@ -560,8 +606,26 @@ async function archiveLoop() {
 }
 if (port && !once) void archiveLoop();
 
+/** Each followed contract's records, kept between refreshes (finished rescues and their claims are
+ *  read once; closed positions every 30 minutes unless activity names them; ContractCache). */
+const caches = new Map<string, ContractCache>();
+const watches = new Map<string, ActivityWatch>();
+const cacheOf = (c: string) => caches.get(c) ?? (caches.set(c, new ContractCache(c)), caches.get(c)!);
+/** The positions the contract's newest transactions touched (FastNEAR list, NearBlocks fallback + each transaction's
+ *  arguments from a NEAR node). A failed list read touches nothing: the 30-minute sweep still runs. */
+async function touchedBy(r: Reader, c: string): Promise<Set<number> | "all"> {
+  const w = watches.get(c) ?? (watches.set(c, new ActivityWatch(c)), watches.get(c)!);
+  const list = (): Promise<TxItem[]> => recentTxs(r, c, PAGE);
+  const args = async (tx: string, signer: string) => {
+    const t = await r.rpc("tx", { tx_hash: tx, sender_account_id: signer, wait_until: "NONE" }, [...r.nodes.current, ...r.nodes.archival], 3);
+    const fc = t?.transaction?.actions?.[0]?.FunctionCall;
+    return fc?.args ? JSON.parse(Buffer.from(fc.args, "base64").toString()) : {};
+  };
+  return w.touched(list, args, (id) => cacheOf(c).positionOfRescue(id)).catch(() => new Set<number>());
+}
+
 /** A mainnet contract's records as one file: every rescue, position, claim, market and steward,
- *  re-read every minute (about 15 calls, spaced), plus the times of the Ethereum blocks the proofs
+ *  refreshed every minute (live ones re-read, finished ones kept; ContractCache), plus the times of the blocks the proofs
  *  name (read once each). The site builds its mainnet lists and rescue flows from this file, so a
  *  visitor's page never calls the chain; the last good copy keeps being served if a read fails. */
 const snapshots = new Map<string, string>();
@@ -576,7 +640,7 @@ async function snapshotLoop() {
           await sleep(250);
           return r.view(ct, m, a as Record<string, unknown>) as Promise<T>;
         };
-        const raw = await fetchContract(c, gentle, (a) => tokenSymbol(r, a));
+        const raw = await cacheOf(c).refresh(gentle, (a) => tokenSymbol(r, a), await touchedBy(r, c));
         // proof blocks: "verified@N" on a top-up, "escrow@N" on a buy-back payment
         const blocks = new Set<number>();
         for (const x of [...raw.rescues.flatMap((y: any) => (y.members ?? []).map((m: any) => m.evm_tx)), ...raw.claims.map((y: any) => y.paid_by_tx)]) {
@@ -612,8 +676,8 @@ async function walletsCached(contract: string, stewards: string[]): Promise<Reco
   return out;
 }
 
-/** The list pages' data (positions, rescues, claims, stewards), re-read every 2 minutes; the last
- *  good copy keeps being served if a read fails. */
+/** The list pages' data (positions, rescues, claims, stewards), refreshed every 2 minutes (live ones
+ *  re-read, finished ones kept); the last good copy keeps being served if a read fails. */
 let records: string | null = null;
 const symbols = new Map<string, Promise<string>>(); // token symbols never change: read once
 const symbolOf = (a: string) => {
@@ -624,7 +688,7 @@ async function recordsLoop() {
   for (;;) {
     try {
       const all = [];
-      for (const c of contracts) all.push(await fetchContract(c, (ct, m, a) => rd.view(ct, m, a as Record<string, unknown>), symbolOf));
+      for (const c of contracts) all.push(await cacheOf(c).refresh((ct, m, a) => rd.view(ct, m, a as Record<string, unknown>), symbolOf, await touchedBy(rd, c)));
       const r: Records = linkRecords(buildRecords(all), archived());
       records = JSON.stringify(r);
     } catch (e) {
@@ -662,6 +726,13 @@ if (port) {
       return void res.writeHead(404, headers).end(JSON.stringify({ error: "not recorded yet", pending: true }));
     }
     // every recording on disk: which contract and rescue, how it ended (the site's replay lists)
+    // the stewards' rescue list (one shared read instead of every steward polling NEAR)
+    const rl = path?.match(/^\/rescues\/([a-z0-9._-]+)\.json$/);
+    if (rl) {
+      const v = rescueList.get(rl[1]);
+      if (!v) return void res.writeHead(contracts.includes(rl[1]) ? 503 : 404, headers).end(JSON.stringify({ error: contracts.includes(rl[1]) ? "first read still running" : "not followed" }));
+      return void res.writeHead(200, { ...headers, "cache-control": "no-store" }).end(JSON.stringify({ version: 1, contract: rl[1], ...v }));
+    }
     if (path === "/recordings.json") {
       const list = [...archived()].map(([k, v]: [string, any]) => {
         const [contract, id] = k.split("#");

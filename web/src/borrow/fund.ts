@@ -11,6 +11,9 @@ import { nearCallMany, nearTransfer, outcomeHash } from "../wallet/near";
 import { advance, canSend, DESTINATION_ASSET, FINAL_STEPS, FUNDING_KEY, fundingNeed, inFlight, loadFundings, quoteRequest, SOURCE_ASSETS, type FundingRecord, type Net, type SourceAsset } from "./logic";
 import { evm, ftBalance, nativeBalance, nearBalance, oneClickQuote, oneClickStatus, oneClickSubmit, tokenBalance, type OneClickQuote } from "./net";
 import { dialogBehaviour, esc, homeStep, runSteps, short, type Market, type MarketExt, type Position, type Step } from "./page";
+import { homeTransferGas } from "../../../stewards/src/gaslimits";
+import { chainByKey as chainOfKey } from "../../../stewards/src/chains";
+const homeGas = (kind: "native" | "erc20", chain: string) => homeTransferGas(kind, chainOfKey(chain)?.id);
 
 const store = {
   all(): FundingRecord[] {
@@ -139,13 +142,13 @@ export function openFund(o: Opts) {
         const steps: Step[] = [];
         if (gateway) {
           if (eth < n.total) return void (d.querySelector<HTMLElement>("[data-need]")!.textContent = `Your home address has ${fmt(eth, 18)} ETH: not enough for ${fmt(n.total, 18)} plus its gas. Deposit to it first.`);
-          steps.push(homeStep(net, account, hm, chain, () => ({ kind: "native", to: position.evm_address, value: n.total }), 21_000n, `Send ${fmt(n.total, 18)} ETH to position #${position.id}`, `From your home address ${short(hm)}: ${fmt(n.collateral, 18)} to supply and ${fmt(n.gas, 18)} for the position's gas.`, position.id));
+          steps.push(homeStep(net, account, hm, chain, () => ({ kind: "native", to: position.evm_address, value: n.total }), homeGas("native", chain), `Send ${fmt(n.total, 18)} ETH to position #${position.id}`, `From your home address ${short(hm)}: ${fmt(n.collateral, 18)} to supply and ${fmt(n.gas, 18)} for the position's gas.`, position.id));
         } else {
           // markets without Aave's gateway take WETH: wrap what's missing, send it, and the gas ETH
           const wantW = n.collateral;
           if (w < wantW) steps.push(homeStep(net, account, hm, chain, () => ({ kind: "wrap", weth: market.collateral as Address, value: wantW - w }), 60_000n, `Wrap ${fmt(wantW - w, 18)} ETH`, "Your home address turns ETH into WETH.", position.id));
-          steps.push(homeStep(net, account, hm, chain, () => ({ kind: "erc20", token: market.collateral as Address, to: position.evm_address, amount: wantW }), 70_000n, `Send ${fmt(wantW, 18)} WETH to position #${position.id}`, "From your home address.", position.id));
-          steps.push(homeStep(net, account, hm, chain, () => ({ kind: "native", to: position.evm_address, value: n.gas }), 21_000n, `Send ${fmt(n.gas, 18)} ETH for the position's gas`, "From your home address.", position.id));
+          steps.push(homeStep(net, account, hm, chain, () => ({ kind: "erc20", token: market.collateral as Address, to: position.evm_address, amount: wantW }), homeGas("erc20", chain), `Send ${fmt(wantW, 18)} WETH to position #${position.id}`, "From your home address.", position.id));
+          steps.push(homeStep(net, account, hm, chain, () => ({ kind: "native", to: position.evm_address, value: n.gas }), homeGas("native", chain), `Send ${fmt(n.gas, 18)} ETH for the position's gas`, "From your home address.", position.id));
         }
         minimise();
         runSteps("Fund from your home address", steps, o.onDone);

@@ -149,7 +149,7 @@ describe("the checker", () => {
       }
       throw new Error("?");
     };
-    const c = await checkTrail("x.json", f, { ethereum: ["https://e"], sepolia: [], base: [], "ethereum-copy": [], "near-mainnet": ["https://n"], "near-testnet": [] }, fetcher);
+    const c = await checkTrail("x.json", f, { ethereum: ["https://e"], sepolia: [], base: [], arbitrum: [], "ethereum-copy": [], "near-mainnet": ["https://n"], "near-testnet": [] }, fetcher);
     expect([c.confirmed, c.total, c.state.matches]).toEqual([2, 2, true]);
     expect(c.entries[0].link).toBe(`https://etherscan.io/tx/${h(1)}`);
     const md = renderTrail(c);

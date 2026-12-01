@@ -5,7 +5,7 @@
 
 export type ChainKey =
   | "near" | "near-testnet"
-  | "ethereum" | "sepolia" | "base" | "base-sepolia" | "arbitrum" | "optimism"
+  | "ethereum" | "sepolia" | "base" | "base-sepolia" | "arbitrum" | "arbitrum-sepolia" | "optimism"
   | "bsc" | "polygon" | "avalanche" | "gnosis" | "fork";
 
 export interface ChainInfo {
@@ -34,6 +34,7 @@ export const CHAINS: readonly ChainInfo[] = [
   { key: "base", name: "Base", id: 8453, testnet: false, native: "ETH", explorer: { label: "Basescan", host: "basescan.org" }, rpcs: ["https://mainnet.base.org", "https://base.gateway.tenderly.co", "https://base.drpc.org"], oneClick: "base", icon: "base" },
   { key: "base-sepolia", name: "Base Sepolia", id: 84532, testnet: true, native: "ETH", explorer: { label: "Basescan", host: "sepolia.basescan.org" }, rpcs: ["https://sepolia.base.org", "https://base-sepolia-rpc.publicnode.com"], oneClick: null, icon: "base" },
   { key: "arbitrum", name: "Arbitrum", id: 42161, testnet: false, native: "ETH", explorer: { label: "Arbiscan", host: "arbiscan.io" }, rpcs: ["https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"], oneClick: "arb", icon: "arbitrum" },
+  { key: "arbitrum-sepolia", name: "Arbitrum Sepolia", id: 421614, testnet: true, native: "ETH", explorer: { label: "Arbiscan", host: "sepolia.arbiscan.io" }, rpcs: ["https://sepolia-rollup.arbitrum.io/rpc", "https://arbitrum-sepolia-rpc.publicnode.com"], oneClick: null, icon: "arbitrum" },
   { key: "optimism", name: "Optimism", id: 10, testnet: false, native: "ETH", explorer: { label: "Optimistic Etherscan", host: "optimistic.etherscan.io" }, rpcs: ["https://mainnet.optimism.io", "https://optimism-rpc.publicnode.com"], oneClick: "op", icon: "optimism" },
   { key: "bsc", name: "BNB Chain", id: 56, testnet: false, native: "BNB", explorer: { label: "BscScan", host: "bscscan.com" }, rpcs: ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed.bnbchain.org"], oneClick: "bsc", icon: "bsc" },
   { key: "polygon", name: "Polygon", id: 137, testnet: false, native: "POL", explorer: { label: "Polygonscan", host: "polygonscan.com" }, rpcs: ["https://polygon-bor-rpc.publicnode.com", "https://polygon-rpc.com"], oneClick: "pol", icon: "polygon" },
@@ -78,6 +79,11 @@ export const TOKENS: readonly KnownToken[] = [
   { chain: "sepolia", address: "0xf8fb3713d459d7c1018bd0a49d19b4c44290ebe5", symbol: "LINK", decimals: 18 },
   { chain: "sepolia", address: "0xff34b3d4aee8ddcd6f9afffb6fe49bd371b8a357", symbol: "DAI", decimals: 18 },
   { chain: "sepolia", address: "0x29f2d40b0605204364af54ec677bd022da425d03", symbol: "WBTC", decimals: 8 },
+  // read from the tokens on chain, 2026-12-01 (Arbitrum's public Blockscout refuses scripts)
+  { chain: "arbitrum", address: "0x82af49447d8a07e3bd95bd0d56f35241523fbab1", symbol: "WETH", decimals: 18 },
+  { chain: "arbitrum", address: "0xaf88d065e77c8cc2239327c5edb3a432268e5831", symbol: "USDC", decimals: 6 },
+  { chain: "arbitrum-sepolia", address: "0x1df462e2712496373a347f8ad10802a5e95f053d", symbol: "WETH", decimals: 18 },
+  { chain: "arbitrum-sepolia", address: "0x75faf114eafb1bdbe2f0316df893fd58ce46aa4d", symbol: "USDC", decimals: 6 },
 ];
 /** A known token's symbol by address (any chain; Base and Base Sepolia share WETH's address and symbol). */
 export const knownSymbol = (address: string): string | undefined => TOKENS.find((t) => t.address === address.toLowerCase())?.symbol;

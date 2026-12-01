@@ -7,7 +7,7 @@
 //  2. delivers the test tokens from Aave's public test-token faucet, labelled SIMULATED.
 // A quote failure never blocks a rescue: it's logged and the faucet still delivers.
 import { type Address } from "viem";
-import { balance, faucet, type wallet } from "./fork.js";
+import { balance, faucet, erc20Abi, DEFAULT_ON, type On, type wallet } from "./fork.js";
 import { log, fmt } from "./log.js";
 
 export const INTENTS_LABEL = "[SIMULATED delivery: no NEAR Intents testnet exists; the faucet delivers the test tokens]";
@@ -29,6 +29,29 @@ export const NATIVE_ETH_ASSET: Record<number, string> = {
   8453: "nep141:base.omft.near",
   42161: "nep141:arb.omft.near",
 };
+/** Circle's USDC on each EVM chain a steward can settle on, as 1Click asset ids (checked against
+ *  1Click's token list): a settling steward buys the repay it is short of with its USDC on NEAR. */
+export const USDC_ASSET: Record<number, { token: Address; id: string }> = {
+  1: { token: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", id: "nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near" },
+  8453: { token: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", id: "nep141:base-0x833589fcd6edb6e08f4c7c32d4f71b54bda02913.omft.near" },
+  42161: { token: "0xaf88d065e77c8cc2239327c5edb3a432268e5831", id: "nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near" },
+};
+
+/** What to buy so a settlement repay is in hand before the steward commits to it: the shortfall plus 1%
+ *  (at least 0.01 USDC), since the contract's repay can round a little above the estimate. Only real
+ *  NEAR Intents (mainnet, opted in), only Circle's USDC on a chain with a route, never above the cap. */
+export function repayPurchase(x: { have: bigint; need: bigint; debtToken: string; chainId: number; nearNetwork: string; optedIn: boolean; maxUsdc: bigint }): { buy: bigint } | { why: string } {
+  if (!x.optedIn || x.nearNetwork !== "mainnet") return { why: "not using NEAR Intents" };
+  const usdc = USDC_ASSET[x.chainId];
+  if (!usdc || usdc.token.toLowerCase() !== x.debtToken.toLowerCase()) return { why: "no NEAR Intents route for this repay token" };
+  if (x.have >= x.need) return { why: "repay already in hand" };
+  const short = x.need - x.have;
+  const margin = short / 100n > 10_000n ? short / 100n : 10_000n;
+  const buy = short + margin;
+  if (buy > x.maxUsdc) return { why: `the ${Number(buy) / 1e6} USDC needed is above the ${Number(x.maxUsdc) / 1e6} USDC Intents cap` };
+  return { buy };
+}
+
 export interface IntentsQuote {
   amountIn: number; // USDC on NEAR
   amountInUsd: number;
@@ -67,8 +90,8 @@ export async function dryQuote(symbol: string, units: bigint, decimals: number, 
 }
 
 /** Make sure `w` holds `units` of `token`; any shortfall is quoted on NEAR Intents (dry) and delivered by the faucet. */
-export async function sourceCapital(who: string, w: ReturnType<typeof wallet>, token: Address, symbol: string, units: bigint, decimals = 18): Promise<bigint> {
-  const have = await balance(token, w.address);
+export async function sourceCapital(who: string, w: ReturnType<typeof wallet>, token: Address, symbol: string, units: bigint, decimals = 18, on: On = DEFAULT_ON): Promise<bigint> {
+  const have = (await on.pub.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [w.address] })) as bigint;
   if (have >= units) return 0n;
   const short = units - have;
   log(who, `capital: needs ${fmt(short, decimals)} more ${symbol} on the EVM side → NEAR Intents, USDC on NEAR → ${symbol}`);
@@ -78,7 +101,7 @@ export async function sourceCapital(who: string, w: ReturnType<typeof wallet>, t
   } catch (e) {
     log(who, `capital: NEAR Intents quote unavailable (${(e as Error).message}); delivery continues`);
   }
-  await faucet(w, token, w.address, short);
+  await faucet(w, token, w.address, short, on);
   log(who, `capital: ${fmt(short, decimals)} ${symbol} arrived ${INTENTS_LABEL}`);
   return short;
 }

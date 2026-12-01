@@ -71,6 +71,21 @@ pub struct Config {
     /// WBTC, where one unit is worth ~$0.001); off: to nearest (Aave 3.0).
     #[serde(default)]
     pub coll_round_down: bool,
+    /// Blocks tried behind head − depth when a voter hasn't caught up yet. Empty: 0, 3 and 6 (chains
+    /// with 2–12 s blocks). Arbitrum makes ~4 blocks a second, so its steps are larger.
+    #[serde(default)]
+    pub step_back: Vec<u64>,
+    /// More tokens whose balances slot this chain knows (a market's collateral or debt that isn't in
+    /// `tokens`, the default pair): the caller sends slot 0 for every token, and a token with
+    /// another layout (Sepolia's WETH keeps balances at slot 3) would otherwise read the wrong slot.
+    #[serde(default)]
+    pub more_slots: Vec<TokenSlot>,
+}
+
+/// The balances slot used for `token`: the chain's own (default pair, then `more_slots`), else the
+/// caller's.
+pub fn balances_slot(cfg: &Config, token: &str, given: u64) -> u64 {
+    cfg.tokens.iter().chain(cfg.more_slots.iter()).find(|k| k.address.eq_ignore_ascii_case(token)).map_or(given, |k| k.balances_slot)
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -427,8 +442,8 @@ pub fn verify_position(rpc: &dyn Rpc, cfg: &Config, input: &Input) -> Result<Out
     })
 }
 
-/// Blocks tried when the caller didn't fix one: head − depth, then 3 and 6 blocks older (a voter
-/// that hasn't caught up yet has the older block).
+/// Blocks tried when the caller didn't fix one and the chain sets no `step_back`: head − depth, then
+/// 3 and 6 blocks older (a voter that hasn't caught up yet has the older block).
 const STEP_BACK: [u64; 3] = [0, 3, 6];
 
 fn verify_inner(rpc: &dyn Rpc, cfg: &Config, input: &Input) -> Result<Output, String> {
@@ -444,7 +459,8 @@ fn verify_inner(rpc: &dyn Rpc, cfg: &Config, input: &Input) -> Result<Output, St
             let h = head(rpc, cfg)?;
             let mut last = String::new();
             let mut found = None;
-            for back in STEP_BACK {
+            let steps: &[u64] = if cfg.step_back.is_empty() { &STEP_BACK } else { &cfg.step_back };
+            for &back in steps {
                 let b = h.checked_sub(cfg.depth + back).ok_or("chain too short")?;
                 match agreed_header(rpc, cfg, b) {
                     Ok(x) => {
@@ -519,7 +535,7 @@ fn verify_inner(rpc: &dyn Rpc, cfg: &Config, input: &Input) -> Result<Output, St
     for t in tokens {
         // a token this config knows uses the config's balances slot (the caller may not know a
         // mainnet token's layout: WETH keeps balances at slot 3, USDC at slot 9)
-        let slot = cfg.tokens.iter().find(|k| k.address.eq_ignore_ascii_case(&t.address)).map_or(t.balances_slot, |k| k.balances_slot);
+        let slot = balances_slot(cfg, &t.address, t.balances_slot);
         let v = pv.read(&t.address, &[map_slot(user, U256::from(slot as u128))])?.values[0];
         bal.push((t.address.to_lowercase(), v.to_string()));
     }
@@ -703,6 +719,13 @@ pub fn sepolia_config() -> Config {
         debt_round_up: false,
         hf_from_sum: false,
         coll_round_down: false,
+        step_back: vec![],
+        // Aave's Sepolia WETH (balances at slot 3; its price source keeps the answer in slot 0, like
+        // LINK's) and test USDC (slot 0), checked live 2026-12-01: the WETH/USDC market
+        more_slots: vec![
+            TokenSlot { address: "0xc558dbdd856501fcd9aaf1e62eae57a9f0629a3c".into(), balances_slot: 3 },
+            TokenSlot { address: "0x94a9d9ac8a22534e3faca9f4e7f2e2cf85d5e4c8".into(), balances_slot: 0 },
+        ],
     }
 }
 
@@ -745,6 +768,8 @@ pub fn mainnet_config() -> Config {
         debt_round_up: true,
         hf_from_sum: true,
         coll_round_down: true,
+        step_back: vec![],
+        more_slots: vec![],
     }
 }
 
@@ -782,6 +807,8 @@ pub fn base_sepolia_config() -> Config {
         debt_round_up: true,
         hf_from_sum: true,
         coll_round_down: true,
+        step_back: vec![],
+        more_slots: vec![],
     }
 }
 
@@ -822,18 +849,105 @@ pub fn base_config() -> Config {
         debt_round_up: true,
         hf_from_sum: true,
         coll_round_down: true,
+        step_back: vec![],
+        more_slots: vec![],
+    }
+}
+
+/// Arbitrum One: Aave V3 Arbitrum Pool (revision 12) and AaveOracle (read from the Pool's
+/// AddressesProvider on chain, 2026-11-30); header voters and storage-proof sources each tested
+/// 2026-11-30 (Tenderly refuses proofs: votes only). ~4 blocks a second: read 20 blocks (~5 s) behind
+/// the head and step back 12 and 24 more for a lagging voter. Escrow tokens WETH (Arbitrum's bridged
+/// WETH, balances slot 51) and native USDC (slot 9). Prices by agreed `eth_call`; Aave 3.4+ math.
+pub fn arbitrum_config() -> Config {
+    Config {
+        chain_id: 42161,
+        header_rpcs: vec![
+            "https://arb1.arbitrum.io/rpc".into(),
+            "https://arbitrum-one-rpc.publicnode.com".into(),
+            "https://arbitrum.drpc.org".into(),
+            "https://42161.rpc.thirdweb.com".into(),
+            "https://1rpc.io/arb".into(),
+            "https://arbitrum-one.public.blastapi.io".into(),
+            "https://arbitrum.gateway.tenderly.co".into(),
+        ],
+        proof_rpcs: vec![
+            "https://arb1.arbitrum.io/rpc".into(),
+            "https://arbitrum-one-rpc.publicnode.com".into(),
+            "https://arbitrum.drpc.org".into(),
+            "https://42161.rpc.thirdweb.com".into(),
+            "https://1rpc.io/arb".into(),
+            "https://arbitrum-one.public.blastapi.io".into(),
+        ],
+        min_agree: 3,
+        depth: 20,
+        pool: "0x794a61358d6845594f94dc1db02a252b5b4814ad".into(),
+        oracle: "0xb56c2f0b653b2e0b10c9b928c8580ac5df02c7c7".into(),
+        tokens: vec![
+            TokenSlot { address: "0x82af49447d8a07e3bd95bd0d56f35241523fbab1".into(), balances_slot: 51 },
+            TokenSlot { address: "0xaf88d065e77c8cc2239327c5edb3a432268e5831".into(), balances_slot: 9 },
+        ],
+        keyed: None,
+        keyed_more: vec![],
+        price_by_call: true,
+        debt_round_up: true,
+        hf_from_sum: true,
+        coll_round_down: true,
+        step_back: vec![0, 12, 24],
+        more_slots: vec![],
+    }
+}
+
+/// Arbitrum Sepolia: Aave V3 Pool (revision 3) and AaveOracle (read from the Pool's AddressesProvider
+/// on chain, 2026-11-30); header voters and storage-proof sources each tested 2026-11-30 (Tenderly
+/// refuses proofs: votes only). ~4.5 blocks a second: the same depth and steps as Arbitrum One.
+/// Escrow tokens Aave's test WETH (the gateway's own, balances slot 3) and test USDC (slot 9).
+/// Prices by agreed `eth_call`; Aave 3.0 math (debt rounded to nearest, HF from the average LT):
+/// the only settings whose reading equals Aave's own `getUserAccountData` on the recorded borrower.
+pub fn arbitrum_sepolia_config() -> Config {
+    Config {
+        chain_id: 421614,
+        header_rpcs: vec![
+            "https://sepolia-rollup.arbitrum.io/rpc".into(),
+            "https://arbitrum-sepolia-rpc.publicnode.com".into(),
+            "https://arbitrum-sepolia.drpc.org".into(),
+            "https://421614.rpc.thirdweb.com".into(),
+            "https://arbitrum-sepolia.gateway.tenderly.co".into(),
+        ],
+        proof_rpcs: vec![
+            "https://sepolia-rollup.arbitrum.io/rpc".into(),
+            "https://arbitrum-sepolia-rpc.publicnode.com".into(),
+            "https://arbitrum-sepolia.drpc.org".into(),
+            "https://421614.rpc.thirdweb.com".into(),
+        ],
+        min_agree: 3,
+        depth: 20,
+        pool: "0xbfc91d59fdaa134a4ed45f7b584caf96d7792eff".into(),
+        oracle: "0xef95a6b9e88bd509fd67ba741cf2b263dac65c00".into(),
+        tokens: vec![
+            TokenSlot { address: "0x1df462e2712496373a347f8ad10802a5e95f053d".into(), balances_slot: 3 },
+            TokenSlot { address: "0x75faf114eafb1bdbe2f0316df893fd58ce46aa4d".into(), balances_slot: 9 },
+        ],
+        keyed: None,
+        keyed_more: vec![],
+        price_by_call: true,
+        debt_round_up: false,
+        hf_from_sum: false,
+        coll_round_down: false,
+        step_back: vec![0, 12, 24],
+        more_slots: vec![],
     }
 }
 
 /// The config for a request, chosen by the market's tokens (the contract names its collateral and
-/// debt): Ethereum mainnet, Base or Base Sepolia when every reserve named is a token that chain's config
+/// debt): Ethereum mainnet, Base, Base Sepolia, Arbitrum or Arbitrum Sepolia when every reserve named is a token that chain's config
 /// knows, else Sepolia. The contract still refuses a result whose `chain` isn't its market's.
 pub fn config_for(input: &Input) -> Config {
     let all_known = |c: &Config| match &input.reserves {
         Some(r) if !r.is_empty() => r.iter().all(|a| c.tokens.iter().any(|t| t.address.eq_ignore_ascii_case(a))),
         _ => false,
     };
-    for c in [mainnet_config(), base_config(), base_sepolia_config()] {
+    for c in [mainnet_config(), base_config(), base_sepolia_config(), arbitrum_config(), arbitrum_sepolia_config()] {
         if all_known(&c) {
             return c;
         }
