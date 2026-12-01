@@ -36,7 +36,7 @@ export const DEMO_KINDS: DemoKind[] = ["single", "pooled"];
 export interface SlotState {
   kind?: DemoKind;
   /** null when free. */
-  run: null | { id: string; token: string; startedAt: number; step: Step; rescueId: number | null; error: string | null; endedAt: number | null; txs?: RunTx[] };
+  run: null | { id: string; token: string; startedAt: number; step: Step; /** when the current step began (the page says a proof is slow) */ stepAt?: number; rescueId: number | null; error: string | null; endedAt: number | null; txs?: RunTx[] };
 }
 /** One transaction a demo run sent, labelled for the page. */
 export type RunTx = { at: number; label: string; chain: "near" | "sepolia"; hash: string; /** the run's step when it was sent ("reset" = putting the position back to rest, not part of the rescue) */ step?: Step };
@@ -156,6 +156,16 @@ export const STEP_TEXT: Record<Step, string> = {
   done: "Done",
   stopped: "Stopped",
 };
+/** The page's note when a step waits on OutLayer longer than usual (a proven reading takes 30 to 60 s;
+ *  past 90 s OutLayer is slow or failing and the keeper keeps asking). Null when nothing to say. */
+export function slowNote(step: Step, stepAt: number | undefined, now: number): string | null {
+  if (step !== "reading" || !stepAt) return null;
+  const s = Math.floor((now - stepAt) / 1000);
+  if (s < 90) return null;
+  const t = s < 120 ? `${s} s` : `${Math.floor(s / 60)} min`;
+  return `OutLayer's proofs are slow right now: the keeper has been asking for this reading for ${t} and keeps retrying. The run carries on as soon as a proof lands; nothing is lost while it waits.`;
+}
+
 /** Deadlines per step (ms): a run past one stops and says where. */
 export const STEP_DEADLINE_MS: Partial<Record<Step, number>> = {
   trigger: 3 * 60_000,

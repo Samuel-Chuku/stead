@@ -80,6 +80,7 @@ services:
       STEAD_EVM: sepolia
       DEMO_RUNNER_URL: http://demo-runner:8789
       DEMO_RUNNERS: base-sepolia=http://demo-runner-base:8789,arbitrum-sepolia=http://demo-runner-arb:8789
+      HEALTH_URL: http://health:8790
       MAINNET_PANEL_URL: http://mainnet-panel:8787
       # every finished rescue, recorded once from the chains, for its own page
       ARCHIVE_DIR: /app/state-feed/rescues
@@ -160,6 +161,21 @@ services:
       - /opt/stead/state-demo-arb:/app/state
       - /opt/stead/logs-demo:/app/stewards/logs
     mem_limit: 256m
+  # read-only: what needs attention (reserves, reporters' NEAR, stewards' gas, the demo runners, OutLayer),
+  # every 2 minutes; /health.json through the live feed; Telegram messages when TELEGRAM_BOT_TOKEN and
+  # TELEGRAM_CHAT_ID are in /opt/stead/secrets-health/.env (no other secret there)
+  health:
+    <<: *bot
+    image: stead-live:local
+    command: ["scripts/health.ts", "--serve", "8790", "--host", "0.0.0.0", "--every", "120"]
+    environment:
+      HEALTH_ETH: "demo reserve@sepolia:0xA57b528591700bB77992D095258eF6F921CDAD68:0.05;demo reserve@base-sepolia:0xCD216ce7A28f9aF02EEF40e0BAcCB0fbb79C4557:0.3;demo reserve@arbitrum-sepolia:0x8427c42F067390D4C24dFaE9d279bB628aC89Be3:0.3;deep gas@base-sepolia:0xb40990aba32703d7f3bb01948831f0df5b61e7b8:0.005;patient gas@base-sepolia:0xbed3e1e8353b833eab4996d75a96fe107f833329:0.005;swift gas@base-sepolia:0xad3ac314fc0223bad40f7c8640861606210df288:0.005;deep gas@arbitrum-sepolia:0xb40990aba32703d7f3bb01948831f0df5b61e7b8:0.005;patient gas@arbitrum-sepolia:0xbed3e1e8353b833eab4996d75a96fe107f833329:0.005;swift gas@arbitrum-sepolia:0xad3ac314fc0223bad40f7c8640861606210df288:0.005"
+      HEALTH_NEAR: "reporter.steadfi.testnet:15;reporter.usestead.near:2"
+      HEALTH_RUNNERS: sepolia=http://demo-runner:8789,base-sepolia=http://demo-runner-base:8789,arbitrum-sepolia=http://demo-runner-arb:8789
+      HEALTH_REPORTERS: reporter.steadfi.testnet
+    volumes:
+      - /opt/stead/secrets-health/.env:/app/.env:ro
+    mem_limit: 128m
   # read-only: real Aave V3 positions and liquidations on Ethereum mainnet, public RPCs only, no keys;
   # served at /mainnet.json through live-feed
   mainnet-panel:

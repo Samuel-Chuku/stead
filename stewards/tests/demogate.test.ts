@@ -1,7 +1,7 @@
 // Demo rescues from the web page: who may start, budget pacing, exact buy-back, reset to rest,
 // signer check, HTTP answers. No network, no keys.
 import { describe, expect, it } from "vitest";
-import { DEMO, admit, allowancePerDay, buybackUnits, checkSigners, checkTry, freshGate, refuelPlan, resetPlan, route, stepOf, visitorOf, type Budget, type ChainView } from "../src/demogate.js";
+import { DEMO, admit, allowancePerDay, buybackUnits, checkSigners, checkTry, freshGate, refuelPlan, resetPlan, route, slowNote, stepOf, visitorOf, type Budget, type ChainView } from "../src/demogate.js";
 
 const T0 = Date.UTC(2026, 10, 12, 12, 0, 0);
 const OPEN: Budget = { leftToday: 100, canPayOne: true };
@@ -212,5 +212,16 @@ describe("try to break it", () => {
     expect(checkTry(body({ runId: "nope-1", action: "withdraw" }), O, [O], g, new Set())).toMatchObject({ status: 404 });
     expect(checkTry(body({ runId: "abc-0", action: "transfer" }), O, [O], g, new Set())).toMatchObject({ status: 400 });
     expect(checkTry(body({ runId: "abc-0", action: "withdraw", amount: 99 }), O, [O], g, new Set())).toMatchObject({ status: 400 });
+  });
+});
+
+describe("slow proofs", () => {
+  it("says nothing for the first 90 s of waiting, or on any other step", () => {
+    expect(slowNote("reading", 1_000_000, 1_000_000 + 89_000)).toBeNull();
+    expect(slowNote("auction", 1_000_000, 1_000_000 + 600_000)).toBeNull();
+  });
+  it("says OutLayer is slow, and for how long, after 90 s", () => {
+    expect(slowNote("reading", 1_000_000, 1_000_000 + 95_000)).toMatch(/95 s/);
+    expect(slowNote("reading", 1_000_000, 1_000_000 + 6 * 60_000)).toMatch(/6 min/);
   });
 });

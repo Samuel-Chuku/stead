@@ -525,6 +525,17 @@ async function passMainnet(res: ServerResponse, headers: Record<string, string>,
   }
 }
 
+/** The health watcher's summary (scripts/health.ts --serve), passed through for the site's status line. */
+const HEALTH = process.env.HEALTH_URL ?? "";
+async function passHealth(res: ServerResponse, headers: Record<string, string>) {
+  try {
+    const r = await fetch(`${HEALTH}/health.json`, { signal: AbortSignal.timeout(5000) });
+    res.writeHead(r.status, { ...headers, "cache-control": "public, max-age=30" }).end(await r.text());
+  } catch {
+    res.writeHead(502, headers).end('{"error":"health watcher not answering"}');
+  }
+}
+
 /** Every finished rescue, recorded once from the chains and kept on disk (ARCHIVE_DIR), newest
  *  first, one at a time; a failed recording is retried on a later round. A `.near` contract is read
  *  on NEAR mainnet and Ethereum mainnet (public nodes, NearBlocks, Blockscout), and only its rescues
@@ -722,6 +733,7 @@ if (port) {
     // the read-only mainnet panel feed sits behind this address too (GET only)
     // (/mainnet.json is Ethereum; /mainnet-base.json and any other chain the panel runs)
     if (path && /^\/mainnet(-[a-z]+)?\.json$/.test(path) && MAINNET_PANEL) return void passMainnet(res, headers, path);
+    if (path === "/health.json" && HEALTH) return void passHealth(res, headers);
     // any rescue's own page: the recording when it exists, else the live follow of a running one
     const m = path?.match(/^\/rescue\/([a-z0-9._-]+)\/(\d+)\.json$/);
     if (m) {

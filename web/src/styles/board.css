@@ -674,3 +674,4 @@
 .st-demo-chainbtn { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 10px; border: var(--st-border); border-radius: 0; background: var(--st-panel); color: var(--st-ink); cursor: pointer; font: inherit; }
 .st-demo-chainbtn[aria-pressed="true"] { background: var(--st-inset); outline: 2px solid var(--st-ink); outline-offset: -4px; }
 .st-demo-chainpair { font: 600 11px var(--st-font-head); letter-spacing: .06em; color: var(--st-quiet); }
+.st-demo-slow { margin: 6px 0 0; padding: 8px 10px; border: var(--st-border); background: var(--st-inset); font-size: 13px; line-height: 1.5; }

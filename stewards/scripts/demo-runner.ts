@@ -185,6 +185,7 @@ async function drive(i: number) {
   const run = () => saved.gate.slots[i].run!;
   const hooks = {
     step: (s: Step, d?: { rescueId?: number; tx?: string; note?: string }) => {
+      if (run().step !== s || !run().stepAt) run().stepAt = Date.now();
       run().step = s;
       run().error = null; // a new step means the run moved on from any earlier failure
       if (d?.rescueId !== undefined) run().rescueId = d.rescueId;
@@ -272,7 +273,7 @@ function status() {
       kind: s.kind ?? DEMO_KINDS[i] ?? "single",
       positionId: saved.slots[i].positionId,
       position: s.run ? livePos.get(i) ?? null : null,
-      run: s.run && { runId: s.run.id, startedAt: s.run.startedAt, step: s.run.step, stepText: STEP_TEXT[s.run.step], rescueId: s.run.rescueId, error: s.run.error, txs: s.run.txs ?? [] },
+      run: s.run && { runId: s.run.id, startedAt: s.run.startedAt, step: s.run.step, stepAt: s.run.stepAt ?? s.run.startedAt, stepText: STEP_TEXT[s.run.step], rescueId: s.run.rescueId, error: s.run.error, txs: s.run.txs ?? [] },
     })),
     free,
     nextStartAt: Math.max(now, saved.gate.lastStartAt + DEMO.gapMs),

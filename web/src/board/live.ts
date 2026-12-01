@@ -9,6 +9,7 @@ import { icon } from "../icons";
 import { bindModeSwitch, modeSwitch, mountBoard, type BoardMode } from "./view";
 import { ago, agoText } from "../time";
 import { chainChip } from "../chainchip";
+import { slowNote } from "../../../stewards/src/demogate";
 
 /** Seconds the board runs behind the chain: the feed sees an event ~3–5 s after it lands. */
 export const DELAY_S = 6;
@@ -78,7 +79,7 @@ export function rescueTxs(txs: RunTx[]): RunTx[] {
     return !reset;
   });
 }
-export type DemoRunView = { runId: string; startedAt: number; step: DemoStep; stepText: string; rescueId: number | null; error: string | null; txs?: RunTx[] };
+export type DemoRunView = { runId: string; startedAt: number; step: DemoStep; stepAt?: number; stepText: string; rescueId: number | null; error: string | null; txs?: RunTx[] };
 export type DemoHistory = { slot: number; kind: string; runId: string; rescueId: number | null; outcome: string; error: string | null; startedAt: number; endedAt: number; txs: RunTx[] };
 /** What is happening at each step, in plain words. */
 export const STEP_EXPLAIN: Record<DemoStep, string> = {
@@ -310,10 +311,11 @@ export function mountLive(root: HTMLElement, onMode: (m: BoardMode) => void, mod
     const wslot = watching ? status?.slots.find((s) => s.run?.runId === watching.runId) ?? null : null;
     const ended = status?.recent.find((r) => r.runId === mine) ?? null;
     const gates = { single: startState(status, now, !!own, "single"), pooled: startState(status, now, !!own, "pooled") };
-    const key = JSON.stringify([gates, watching?.runId, watching?.step, watching?.rescueId, watching?.error, watching?.txs?.length, wslot?.position?.at, ended?.outcome, sending, refusal, tryResult, status?.history?.[0]?.runId]);
+    const key = JSON.stringify([gates, watching ? slowNote(watching.step, watching.stepAt, now) : null, watching?.runId, watching?.step, watching?.rescueId, watching?.error, watching?.txs?.length, wslot?.position?.at, ended?.outcome, sending, refusal, tryResult, status?.history?.[0]?.runId]);
     if (key === demoKey && !force) return;
     demoKey = key;
     const idx = watching ? stepIndex(watching.step) : -1;
+    const slow = watching ? slowNote(watching.step, watching.stepAt, now) : null;
     const locked = watching && (watching.step === "auction" || watching.step === "topup" || watching.step === "buyback");
     const stepper = watching
       ? `<div class="st-demo-run">
@@ -324,6 +326,7 @@ export function mountLive(root: HTMLElement, onMode: (m: BoardMode) => void, mod
         }).join("")}</ol>
         ${trackerHtml(wslot?.positionId ?? null, wslot?.position ?? null, now)}
         <p class="st-demo-now"><strong>${esc(watching.stepText)}.</strong> ${esc(stepExplain(watching.step, demoChain))}${watching.error ? ` <span class="st-demo-err">${esc(watching.error)}; retrying from the chain state.</span>` : ""}</p>
+        ${slow ? `<p class="st-demo-slow" role="status">${esc(slow)}</p>` : ""}
         ${locked ? `<div class="st-break"><div class="st-break-text"><strong>Try to break it.</strong> While the claim is open the borrower may only repay or add collateral. Ask the contract for something else and watch it refuse, on chain.</div>
           <div class="st-break-buttons"><button type="button" class="st-secondary st-cut" data-break="withdraw">Try to withdraw 1 ${D.c}</button><button type="button" class="st-secondary st-cut" data-break="borrow">Try to borrow 1 ${D.d}</button></div>
           ${tryResult ? `<p class="st-break-result" role="status">${esc(tryResult)}</p>` : ""}</div>` : ""}

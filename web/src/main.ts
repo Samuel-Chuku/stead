@@ -210,6 +210,7 @@ function sidebarBody(active: Route, inDrawer: boolean): string {
         <div><dt>NETWORK</dt><dd data-status="network">${networkName(active)}</dd></div>
         <div><dt>READINGS</dt><dd data-status="readings">—</dd></div>
         <div><dt>STEWARDS</dt><dd data-status="stewards">—</dd></div>
+        <div><dt>STATUS</dt><dd data-status="health" title="">—</dd></div>
       </dl>
       <div class="st-seg" role="group" aria-label="Theme">
         <button type="button" data-theme-set="light" aria-pressed="${t === "light"}">LIGHT</button>
@@ -417,6 +418,26 @@ function render() {
 }
 
 /** The sidebar's status card, from the contracts' records: how Sepolia readings are proven and how many stewards are registered. */
+/** The health watcher's one line (reserves, reporters, demo runners, OutLayer), every 2 minutes; the
+ *  open items in the tooltip. Text only: amber and red keep their meanings (exposure, liquidation). */
+async function fillHealth() {
+  const put = (text: string, title: string) =>
+    document.querySelectorAll<HTMLElement>('[data-status="health"]').forEach((el) => {
+      el.textContent = text;
+      el.title = title;
+    });
+  try {
+    const r = await fetch(`${liveFeedUrl()}/health.json`, { signal: AbortSignal.timeout(6000), cache: "no-store" });
+    const j = r.ok ? await r.json() : null;
+    if (!j?.summary) return put("—", "");
+    put(j.summary.level === "ok" ? "All normal" : j.summary.text, (j.alerts ?? []).map((a: { text: string }) => a.text).join("\n"));
+  } catch {
+    put("—", "");
+  }
+}
+setTimeout(() => void fillHealth(), 1500);
+setInterval(() => void fillHealth(), 120_000);
+
 function fillStatus(force?: "mainnet" | "testnet") {
   const isMain = force ? force === "mainnet" : isMainnetRoute(route());
   if (isMain) {

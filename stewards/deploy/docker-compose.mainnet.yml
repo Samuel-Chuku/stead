@@ -1,0 +1,65 @@
+# The mainnet stack (REAL FUNDS): the keeper and three stewards for app.usestead.near, on every mainnet
+# market (0 Ethereum, 1 Base, 2 Arbitrum), around the clock. Stewards sign through NEAR's MPC network
+# from their home addresses (no EVM key) and bring their share from wherever they hold money through
+# NEAR Intents, within $25 a move, $100 a day and 300 bps. One process per steward serves every market.
+#   cd stewards/deploy && docker compose -f docker-compose.mainnet.yml up -d --build
+# Never run these accounts anywhere else at the same time (shared NEAR nonces, double bids).
+# Secrets on the host (uid 1000, mode 600):
+#   /opt/stead/secrets-mainnet/.env    the RPC plan's keyed nodes (no EVM key is used)
+#   /opt/stead/secrets-mainnet/near/   NEAR keys of reporter, deep, patient, swift (.usestead.near)
+#   /opt/stead/logs-mainnet/           logs, the stewards' move logs (idempotency, daily totals) and timings
+name: stead-mainnet
+
+x-bot: &bot
+  build:
+    context: ../..
+    dockerfile: stewards/deploy/Dockerfile
+  image: stead-mainnet:local
+  restart: always
+  environment: &env
+    NEAR_NETWORK: mainnet
+    NEAR_CONTRACT_ID: app.usestead.near
+    NEAR_OWNER_ACCOUNT: usestead.near
+    NEAR_REPORTER_ACCOUNT: reporter.usestead.near
+    NEAR_BORROWER_ACCOUNT: borrower.usestead.near
+    STEWARD_ACCOUNT_PARENT: usestead.near
+    STEAD_MARKETS: "0,1,2"
+    NEAR_CREDENTIALS_DIR: /secrets/near
+    # AI tuning stays off on mainnet (cost guard); the planner decides
+    AI_BASE_URL: http://ai.disabled.invalid
+    STEWARD_AUTO_REGISTER: "false"
+    STEWARD_SIGNER: mpc
+    STEWARD_CAPACITY: "WETH:0.006"
+    STEWARD_TOPUP_FROM_ETH: "true"
+    STEWARD_TREASURY: live
+    STEWARD_PATIENT_HOME: "0xb42CCB069A3B22FCd8112F06Db00897c8E75e67B"
+    STEWARD_SWIFT_HOME: "0xB74bd03d25793D67B3c8953fCBfb094427A8d982"
+    STEWARD_DEEP_HOME: "0x8331899246F5AfEB1b80AF0C3Ee0b06D15C036f4"
+  volumes:
+    - /opt/stead/secrets-mainnet/.env:/app/.env:ro
+    - /opt/stead/secrets-mainnet/near:/secrets/near:ro
+    - /opt/stead/logs-mainnet:/app/stewards/logs
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+  mem_limit: 320m
+
+services:
+  keeper:
+    <<: *bot
+    command: ["scripts/keeper.ts"]
+  steward-patient:
+    <<: *bot
+    command: ["scripts/steward.ts", "patient"]
+  steward-swift:
+    <<: *bot
+    command: ["scripts/steward.ts", "swift"]
+  steward-deep:
+    <<: *bot
+    command: ["scripts/steward.ts", "deep"]
+    environment:
+      <<: *env
+      # deep's default skips top-ups under $500; mainnet positions are capped at $150
+      STEWARD_SETTINGS: '{"spreadBps":150,"minMargin":0.03,"minTopupUsd":0,"shareFraction":1,"bidDelayS":15}'
