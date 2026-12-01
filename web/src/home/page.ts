@@ -57,8 +57,15 @@ export function mountHome(root: HTMLElement, replayUrl: string): () => void {
       mini.innerHTML = miniBoard(log);
       const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
       const t0 = performance.now();
+      let drawnAt = 0;
       const frame = (now: number) => {
         if (stopped) return;
+        // at most 30 redraws a second (CSS transitions carry the motion)
+        if (!reduced && now - drawnAt < 33) {
+          raf = requestAnimationFrame(frame);
+          return;
+        }
+        drawnAt = now;
         const span = LOOP_TO - LOOP_FROM;
         const t = reduced ? 46 : LOOP_FROM + (((now - t0) / 1000) % span);
         updateMini(mini, log, t);

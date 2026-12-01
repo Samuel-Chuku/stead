@@ -79,6 +79,7 @@ services:
     environment:
       STEAD_EVM: sepolia
       DEMO_RUNNER_URL: http://demo-runner:8789
+      DEMO_RUNNERS: base-sepolia=http://demo-runner-base:8789,arbitrum-sepolia=http://demo-runner-arb:8789
       MAINNET_PANEL_URL: http://mainnet-panel:8787
       # every finished rescue, recorded once from the chains, for its own page
       ARCHIVE_DIR: /app/state-feed/rescues
@@ -106,6 +107,57 @@ services:
       - /opt/stead/secrets-demo-runner/.env:/app/.env:ro
       - /opt/stead/secrets-demo-runner/near:/secrets/near:ro
       - /opt/stead/state-demo:/app/state
+      - /opt/stead/logs-demo:/app/stewards/logs
+    mem_limit: 256m
+  # the same demo on Base Sepolia and Arbitrum Sepolia (multi.steadfi.testnet markets 0 and 1,
+  # WETH/USDC): collateral wrapped from ETH (no test-token faucet there), smaller positions, at most
+  # 30 runs a day each. Reached at /demo/<chain>/* through the live feed (DEMO_RUNNERS).
+  demo-runner-base:
+    <<: *bot
+    image: stead-live:local
+    command: ["scripts/demo-runner.ts", "--port", "8789", "--host", "0.0.0.0"]
+    environment:
+      STEAD_EVM: base-sepolia
+      NEAR_CONTRACT_ID: multi.steadfi.testnet
+      STEAD_MARKET_ID: "0"
+      NEAR_RPC_URL: https://near-testnet.drpc.org
+      NEAR_RPC_FALLBACK: https://test.rpc.fastnear.com
+      NEAR_CREDENTIALS_DIR: /secrets/near
+      DEMO_ACCOUNTS: stead-demo-base-1.testnet,stead-demo-base-2.testnet
+      DEMO_COLLATERAL_USD: "80"
+      DEMO_COLLATERAL_USD_POOLED: "160"
+      DEMO_MAX_PER_DAY: "30"
+      DEMO_PAYOUT_ETH_MILLI: "40,70"
+      DEMO_STATE_FILE: /app/state/demo-slots.json
+      DEMO_ALLOWED_ORIGINS: https://app.usestead.xyz,https://usestead.xyz
+    volumes:
+      - /opt/stead/secrets-demo-base/.env:/app/.env:ro
+      - /opt/stead/secrets-demo-base/near:/secrets/near:ro
+      - /opt/stead/state-demo-base:/app/state
+      - /opt/stead/logs-demo:/app/stewards/logs
+    mem_limit: 256m
+  demo-runner-arb:
+    <<: *bot
+    image: stead-live:local
+    command: ["scripts/demo-runner.ts", "--port", "8789", "--host", "0.0.0.0"]
+    environment:
+      STEAD_EVM: arbitrum-sepolia
+      NEAR_CONTRACT_ID: multi.steadfi.testnet
+      STEAD_MARKET_ID: "1"
+      NEAR_RPC_URL: https://near-testnet.drpc.org
+      NEAR_RPC_FALLBACK: https://test.rpc.fastnear.com
+      NEAR_CREDENTIALS_DIR: /secrets/near
+      DEMO_ACCOUNTS: stead-demo-arb-1.testnet,stead-demo-arb-2.testnet
+      DEMO_COLLATERAL_USD: "80"
+      DEMO_COLLATERAL_USD_POOLED: "160"
+      DEMO_MAX_PER_DAY: "30"
+      DEMO_PAYOUT_ETH_MILLI: "40,70"
+      DEMO_STATE_FILE: /app/state/demo-slots.json
+      DEMO_ALLOWED_ORIGINS: https://app.usestead.xyz,https://usestead.xyz
+    volumes:
+      - /opt/stead/secrets-demo-arb/.env:/app/.env:ro
+      - /opt/stead/secrets-demo-arb/near:/secrets/near:ro
+      - /opt/stead/state-demo-arb:/app/state
       - /opt/stead/logs-demo:/app/stewards/logs
     mem_limit: 256m
   # read-only: real Aave V3 positions and liquidations on Ethereum mainnet, public RPCs only, no keys;

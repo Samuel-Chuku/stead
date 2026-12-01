@@ -32,7 +32,29 @@ export function mountMarketField(canvas, opts = {}) {
   let raf = 0, last = 0, t = 0, running = false, visible = true;
   let colors = {};
 
+  // Each glyph is drawn once into a small image per colour and stamped from then on: fillText for
+  // every cell 24 times a second was most of the page's main-thread time on a phone.
+  let glyphs = new Map();
+  const glyph = (ch, color) => {
+    const k = ch + color;
+    let g = glyphs.get(k);
+    if (!g) {
+      const px = Math.ceil(o.cell * dpr);
+      g = document.createElement('canvas');
+      g.width = px; g.height = px;
+      const gc = g.getContext('2d');
+      gc.scale(dpr, dpr);
+      gc.font = `500 ${Math.round(o.cell * 0.68)}px ${colors.font}`;
+      gc.textAlign = 'center'; gc.textBaseline = 'middle'; gc.fillStyle = color;
+      gc.fillText(ch, o.cell / 2, o.cell / 2);
+      glyphs.set(k, g);
+    }
+    return g;
+  };
+  const stamp = (ch, color, x, y) => ctx.drawImage(glyph(ch, color), x - o.cell / 2, y - o.cell / 2, o.cell, o.cell);
+
   const readColors = () => {
+    glyphs = new Map();
     colors = {
       ink: css('--st-ink', '#1D1F1C'),
       amber: css('--st-exposure', '#E9A93A'),
@@ -45,6 +67,7 @@ export function mountMarketField(canvas, opts = {}) {
   const build = () => {
     const r = canvas.getBoundingClientRect();
     dpr = Math.min(window.devicePixelRatio || 1, 2);
+    glyphs = new Map();
     w = r.width; h = r.height;
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -116,18 +139,15 @@ export function mountMarketField(canvas, opts = {}) {
       if (c.caught > 0) {
         const a = Math.min(1, c.caught / 0.4);
         ctx.globalAlpha = 0.55 * a;
-        ctx.fillStyle = c.flash > 0 ? colors.amber : colors.ink;
-        ctx.fillText(c.flash > 0 ? '#' : '·', x, y);
-        ctx.fillStyle = colors.ink;
+        stamp(c.flash > 0 ? '#' : '·', c.flash > 0 ? colors.amber : colors.ink, x, y);
         ctx.globalAlpha = 0.6 * a;
-        ctx.fillText('[', x - o.cell * 0.42, y); ctx.fillText(']', x + o.cell * 0.42, y);
+        stamp('[', colors.ink, x - o.cell * 0.42, y); stamp(']', colors.ink, x + o.cell * 0.42, y);
         continue;
       }
       let b = BANDS.find(([min]) => c.hf >= min);
-      if (!b[1]) { if (lens > 0.35) { ctx.globalAlpha = lens * 0.18; ctx.fillStyle = colors.ink; ctx.fillText('·', x, y); } continue; }
+      if (!b[1]) { if (lens > 0.35) { ctx.globalAlpha = lens * 0.18; stamp('·', colors.ink, x, y); } continue; }
       ctx.globalAlpha = Math.min(0.9, b[2] + lens * 0.5);
-      ctx.fillStyle = colors.ink;
-      ctx.fillText(b[1], x, y);
+      stamp(b[1], colors.ink, x, y);
     }
     ctx.globalAlpha = 1;
     // cursor readout: the position under the pointer
@@ -142,11 +162,17 @@ export function mountMarketField(canvas, opts = {}) {
     }
   };
 
+  // A slow device gets half the frames: the field times its own work and drops to 12 fps while a
+  // frame costs more than 6 ms (a phone), back to the full rate once it is cheap again.
+  let fps = o.fps, cost = 0;
   const loop = (now) => {
     raf = requestAnimationFrame(loop);
-    if (now - last < 1000 / o.fps) return;
+    if (now - last < 1000 / fps) return;
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const t0 = performance.now();
     t += dt; step(dt); draw();
+    cost = cost * 0.9 + (performance.now() - t0) * 0.1;
+    fps = cost > 6 ? Math.min(o.fps, 12) : cost < 3 ? o.fps : fps;
   };
   const start = () => { if (running || reduce()) return; running = true; last = performance.now(); raf = requestAnimationFrame(loop); };
   const stop = () => { running = false; cancelAnimationFrame(raf); };
@@ -163,18 +189,32 @@ export function mountMarketField(canvas, opts = {}) {
   host.addEventListener('pointerleave', onLeave);
   // start mid-market, not from a blank state (also after a resize rebuilds the grid, so the
   // reduced-motion still frame is never empty)
-  const warm = () => { for (let k = 0; k < 40; k++) { t += 0.05; step(0); } };
-  const ro = new ResizeObserver(() => { build(); warm(); draw(); }); ro.observe(canvas);
+  // (four coarse steps: the price path depends only on t, so forty fine ones cost ten times as much
+  // for the same picture)
+  const warm = () => { for (let k = 0; k < 4; k++) { t += 0.5; step(0); } };
+  // the observer fires several times while the page settles: rebuild only when the size changed
+  let sized = '';
+  const ro = new ResizeObserver(() => {
+    const r = canvas.getBoundingClientRect(), k = `${Math.round(r.width)}x${Math.round(r.height)}`;
+    if (k === sized) return;
+    sized = k; build(); warm(); draw();
+  });
+  ro.observe(canvas);
   const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; visible && !document.hidden ? start() : stop(); }); io.observe(canvas);
   const onVis = () => (document.hidden || !visible ? stop() : start());
   document.addEventListener('visibilitychange', onVis);
   const mo = new MutationObserver(() => { readColors(); draw(); }); // theme switch
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
 
+  // a glyph cached before the web font arrived would keep the fallback face
+  const onFonts = () => { glyphs = new Map(); };
+  document.fonts?.addEventListener?.('loadingdone', onFonts);
+
   readColors(); build(); warm();
+  { const r = canvas.getBoundingClientRect(); sized = `${Math.round(r.width)}x${Math.round(r.height)}`; }
   draw(); start();
 
-  return () => { stop(); ro.disconnect(); io.disconnect(); mo.disconnect(); document.removeEventListener('visibilitychange', onVis); host.removeEventListener('pointermove', onMove); host.removeEventListener('pointerleave', onLeave); };
+  return () => { document.fonts?.removeEventListener?.('loadingdone', onFonts); stop(); ro.disconnect(); io.disconnect(); mo.disconnect(); document.removeEventListener('visibilitychange', onVis); host.removeEventListener('pointermove', onMove); host.removeEventListener('pointerleave', onLeave); };
 }
 
 /* ------------------------------------------------------------------ */

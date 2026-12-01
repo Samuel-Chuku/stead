@@ -813,6 +813,9 @@ export function mountBorrow(root: HTMLElement): () => void {
     if (seq !== loadSeq || !alive) return;
     markets = ms;
     positions = ps;
+    // ?market=<id> (a link from Protect a position for one chain); else the first market with Aave's gateway
+    const askedMarket = qs.has("market") ? Number(qs.get("market")) : NaN;
+    if (marketId === null && ms.some((m) => m.id === askedMarket)) marketId = askedMarket;
     if (marketId === null || !ms.some((m) => m.id === marketId)) marketId = (ms.find((m) => m.ext?.gateway) ?? ms[0])?.id ?? null;
     if (selected === null || !ps.some((p) => p.id === selected)) {
       // ?pos=<id>; else a position with a rescue under way; else the newest one holding collateral (or the newest)

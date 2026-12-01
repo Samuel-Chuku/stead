@@ -45,6 +45,7 @@ export async function mountReplay(root: HTMLElement, url: string, choice?: { rep
   // At the end the replay stops on the final state and says so in a dialog: the outcome, the last
   // action with its transaction, and WATCH AGAIN. Only that (or REPLAY AGAIN, or a reload) restarts it.
   let prev = 0;
+  let drawnAt = 0;
   // the next rescue in the picker's default order (largest first), offered when this one ends
   const next = choice ? nextRescue(choice.replays, choice.current) : null;
   const dlg = endDialog(root, () => { dlg.close(); restart(); }, next ? { text: `WATCH NEXT: ${next.label.split(" · ")[0].toUpperCase()} ON ${chainHeading(recordingChain(next)).toUpperCase()}`, go: () => { dlg.close(); choice!.onPick(next.id); } } : null);
@@ -58,11 +59,16 @@ export async function mountReplay(root: HTMLElement, url: string, choice?: { rep
       const txt = label(t);
       if (ff.textContent !== txt) ff.textContent = txt;
     }
-    const b = boardAt(log, t);
-    view.update(b);
-    if (t >= end) {
-      finish(b);
-      return;
+    // the board redraws at most 30 times a second (its motion is CSS transitions; every frame was
+    // twice the layout work for nothing); the clock still advances every frame
+    if (t >= end || now - drawnAt >= 33) {
+      drawnAt = now;
+      const b = boardAt(log, t);
+      view.update(b);
+      if (t >= end) {
+        finish(b);
+        return;
+      }
     }
     raf = requestAnimationFrame(frame);
   }

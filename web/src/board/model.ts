@@ -73,14 +73,19 @@ export const SETTLING_WARNING = "Settlement running: don't repay this position o
 /** The one token-amount formatter for reading (contracts hand out 18-decimal strings): two decimals
  *  from 1 up, below 1 at most 6 significant digits, trailing zeros trimmed. Exact units stay in the
  *  records and on the explorers. */
+// formatters built once: toLocaleString with options builds a new one per call, and the board
+// formats on every redraw
+const F2 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const FSIG = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6, maximumFractionDigits: 20 });
+const FINT = new Intl.NumberFormat("en-US");
 export const fmtAmt = (v: string | number) => {
   const n = Number(v);
   if (!Number.isFinite(n) || String(v).trim() === "") return String(v);
-  if (Math.abs(n) >= 1) return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return n === 0 ? "0" : n.toLocaleString("en-US", { maximumSignificantDigits: 6, maximumFractionDigits: 20 });
+  if (Math.abs(n) >= 1) return F2.format(n);
+  return n === 0 ? "0" : FSIG.format(n);
 };
-const fmtUsd = (n: number) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const fmtBlock = (b?: number) => (b ? b.toLocaleString("en-US") : "");
+const fmtUsd = (n: number) => "$" + F2.format(n);
+const fmtBlock = (b?: number) => (b ? FINT.format(b) : "");
 const short = (tx: string) => (tx.startsWith("0x") ? tx.slice(0, 8) + "…" : tx.slice(0, 6) + "…");
 
 /** The length of the recording in seconds (last event, plus a short tail). */

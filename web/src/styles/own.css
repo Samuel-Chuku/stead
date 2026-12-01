@@ -683,3 +683,16 @@
 .st-own-poslist .st-dash-posrow[disabled] { cursor: default; transform: none; }
 .st-own-poslist .st-dash-posrow { grid-template-columns: minmax(220px, 1.4fr) repeat(4, minmax(0, 1fr)) 56px; }
 @media (max-width: 900px) { .st-own-poslist .st-dash-posrow { grid-template-columns: repeat(2, minmax(0, 1fr)) 56px; } }
+
+/* Protect a position: the testnet picker and the NEAR-only steps (Base / Arbitrum Sepolia) */
+.st-trypick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
+.st-trypick .st-label { margin-right: 4px; }
+.st-trypick a.st-demo-chainbtn { text-decoration: none; }
+.st-try-steps { list-style: none; margin: 16px 0; padding: 0; display: grid; gap: 10px; }
+.st-try-steps > li { border: var(--st-border); padding: 14px 16px; background: var(--st-panel); display: flex; flex-direction: column; gap: 8px; }
+.st-try-steps > li.is-now { background: var(--st-inset); }
+.st-try-steps > li.is-done { opacity: .8; }
+.st-try-steps p { margin: 0; line-height: 1.5; }
+.st-try-steps .st-push { align-self: flex-start; text-decoration: none; }
+.st-try-step-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.st-try-ok { display: inline-flex; align-items: center; gap: 4px; font: 600 12px var(--st-font-head); }

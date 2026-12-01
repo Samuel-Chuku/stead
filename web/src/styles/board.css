@@ -668,3 +668,9 @@
   .st-picker-chain { grid-area: chain; } .st-picker-name { grid-area: name; } .st-picker-tiles { grid-area: tiles; justify-content: flex-end; }
   .st-picker-fig { grid-area: fig; } .st-picker-day { grid-area: day; text-align: left; }
 }
+
+/* DEMO's testnet switch */
+.st-demo-chains { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.st-demo-chainbtn { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 10px; border: var(--st-border); border-radius: 0; background: var(--st-panel); color: var(--st-ink); cursor: pointer; font: inherit; }
+.st-demo-chainbtn[aria-pressed="true"] { background: var(--st-inset); outline: 2px solid var(--st-ink); outline-offset: -4px; }
+.st-demo-chainpair { font: 600 11px var(--st-font-head); letter-spacing: .06em; color: var(--st-quiet); }

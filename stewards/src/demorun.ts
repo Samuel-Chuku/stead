@@ -1,8 +1,11 @@
-// One demo rescue on a demo borrower's own position (NEAR testnet + Sepolia), the same steps a
+// One demo rescue on a demo borrower's own position (NEAR testnet + a testnet EVM chain: Sepolia,
+// Base Sepolia or Arbitrum Sepolia), the same steps a
 // real borrower takes: borrow below the trigger, let the keeper's proven reading open the auction,
 // let the stewards bid and top up, buy back exactly the owed amount, then reset the position to
 // rest off-screen. Resumable: every step is chosen from chain state, so a restarted runner never
-// borrows twice or pays twice. Signs only as the demo borrower (NEAR) and its payout wallet (Sepolia).
+// borrows twice or pays twice. Signs only as the demo borrower (NEAR) and its payout wallet (EVM).
+// Tokens: Aave's test faucet where the chain has one (Sepolia LINK/DAI); WETH is wrapped from ETH;
+// on a chain with no faucet the debt asset comes only from the run's own borrows.
 import type { Address, Hex } from "viem";
 import { cfg } from "./config.js";
 import { call, view, TGAS } from "./near.js";
@@ -11,9 +14,22 @@ import { marketAssets, type MarketAssets } from "./market.js";
 import { DEMO, STEP_DEADLINE_MS, buybackUnits, resetPlan, stepOf, type ChainView, type Step } from "./demogate.js";
 import type { Books, Claim, Position, Rescue } from "./types.js";
 import { sleep } from "./log.js";
+import { WETH_ABI } from "./treasury.js";
 
 const SIGN_GAS = 150n * TGAS;
-const EVM_GAS = { gas_limit: "600000", max_fee_per_gas: "2000000000", max_priority_fee_per_gas: "100000000" };
+const DEFAULT_GAS = { gas_limit: 600_000n, max_fee_per_gas: 2_000_000_000n, max_priority_fee_per_gas: 100_000_000n };
+/** The gas each signed action carries: the usual amounts, never above the market's own caps (the
+ *  contract refuses more; Base Sepolia's market caps the limit at 500k). Read once. */
+let gasP: Promise<{ gas_limit: string; max_fee_per_gas: string; max_priority_fee_per_gas: string }> | null = null;
+export function evmGasFor(m: { gas_limit_cap: string; max_fee_cap: string }) {
+  const min = (a: bigint, b: bigint) => (a < b ? a : b);
+  const fee = min(DEFAULT_GAS.max_fee_per_gas, BigInt(m.max_fee_cap));
+  return { gas_limit: min(DEFAULT_GAS.gas_limit, BigInt(m.gas_limit_cap)).toString(), max_fee_per_gas: fee.toString(), max_priority_fee_per_gas: min(DEFAULT_GAS.max_priority_fee_per_gas, fee).toString() };
+}
+const evmGas = () => (gasP ??= view<{ gas_limit_cap: string; max_fee_cap: string }>("get_market", { market_id: cfg.marketId }).then(evmGasFor));
+/** Whether the chain can mint `token` (Aave's faucet) or wrap it (WETH), or only hold what it has. */
+export const tokenSource = (token: string, c: { weth?: string; faucet?: string }): "wrap" | "faucet" | "none" =>
+  c.weth && token.toLowerCase() === c.weth.toLowerCase() ? "wrap" : c.faucet ? "faucet" : "none";
 
 export interface DemoSlot {
   /** NEAR account of the demo borrower (demo.steadfi.testnet, demo-2.steadfi.testnet). */
@@ -23,6 +39,8 @@ export interface DemoSlot {
   positionId: number | null;
   /** Collateral at rest, in the collateral's units (as a decimal string in the state file). */
   restUnits: string | null;
+  /** Its resting size in USD when first prepared (the chain's demo size; default DEMO.collateralUsd). */
+  restUsd?: number;
 }
 export interface Hooks {
   step(s: Step, d?: { rescueId?: number; tx?: string; note?: string }): void;
@@ -76,10 +94,23 @@ export class DemoRun {
     return this.w.address;
   }
 
+  /** The payout wallet holds at least `units` of `token`: WETH wrapped from its ETH, a faucet
+   *  token minted; on a chain with neither, what it holds is all there is (throws if short). */
+  private async obtain(token: Address, units: bigint) {
+    const have = await balance(token, this.w.address);
+    if (have >= units) return;
+    const src = tokenSource(token, cfg.aave);
+    if (src === "wrap") {
+      await write(this.w, token, WETH_ABI, "deposit", [], undefined, units - have);
+      for (let i = 0; i < 20 && (await balance(token, this.w.address)) < units; i++) await sleep(1500);
+    } else if (src === "faucet") await ensureTokens(this.w, token, units);
+    else throw new Error(`the payout holds ${have} of ${token}, ${units} needed, and this chain has no faucet for it`);
+  }
+
   /** Sign one Aave action through the contract (MPC) and wait until it lands on Sepolia. */
   private async sign(pid: number, action: Record<string, unknown>, step: Step, label: string) {
     const before = (await pos(pid)).next_nonce;
-    const c = await call(this.slot.account, "sign_action", { position_id: pid, action, gas: EVM_GAS }, { gas: SIGN_GAS });
+    const c = await call(this.slot.account, "sign_action", { position_id: pid, action, gas: await evmGas() }, { gas: SIGN_GAS });
     this.hooks.log(`${label}: sign_action ${c.hash}`);
     this.hooks.tx?.(`${label} (the contract signs it through NEAR's chain signatures)`, "near", c.hash);
     // done only when the contract has seen it land (no transaction in flight on the position)
@@ -115,7 +146,7 @@ export class DemoRun {
     const p = await pos(pid);
     if (p.owner !== this.slot.account || p.payout.toLowerCase() !== this.w.address.toLowerCase()) throw new Error(`position ${pid} is not this demo borrower's`);
     const addr = p.evm_address as Address;
-    const rest = this.slot.restUnits ? BigInt(this.slot.restUnits) : (BigInt(DEMO.collateralUsd) * E8 * 10n ** BigInt(A.cDec)) / (await price(A.collateral));
+    const rest = this.slot.restUnits ? BigInt(this.slot.restUnits) : (BigInt(this.slot.restUsd ?? DEMO.collateralUsd) * E8 * 10n ** BigInt(A.cDec)) / (await price(A.collateral));
     // gas: the position pays for its MPC-signed transactions, the payout wallet for its own
     for (const [to, floor, fill] of [[addr, 4n, 10n], [this.w.address, 5n, 15n]] as const) {
       if ((await pub.getBalance({ address: to })) >= floor * 10n ** 15n) continue;
@@ -126,7 +157,7 @@ export class DemoRun {
     if (d0.collateralBase === 0n) {
       const held = await balance(A.collateral, addr);
       if (held < rest) {
-        await ensureTokens(this.w, A.collateral, rest - held);
+        await this.obtain(A.collateral, rest - held);
         await write(this.w, A.collateral, erc20Abi, "transfer", [addr, rest - held]);
       }
       const allowed = async (t: Address) => (await pub.readContract({ address: t, abi: erc20Abi, functionName: "allowance", args: [addr, cfg.aave.pool] })) as bigint;
@@ -142,9 +173,11 @@ export class DemoRun {
    *  transaction to show for it. Tiny amounts, so even a wrong answer could not hurt the demo. */
   async tryBreak(action: "withdraw" | "borrow"): Promise<{ refused: boolean; message: string; hash?: string }> {
     const pid = this.slot.positionId!;
-    const a = action === "withdraw" ? { type: "withdraw", amount: { exact: (10n ** 18n).toString() } } : { type: "borrow", amount: (10n ** 18n).toString() };
+    // one whole unit of each token (1 LINK / 1 DAI on Sepolia, 1 WETH / 1 USDC elsewhere), as the page says
+    const A = await marketAssets();
+    const a = action === "withdraw" ? { type: "withdraw", amount: { exact: (10n ** BigInt(A.cDec)).toString() } } : { type: "borrow", amount: (10n ** BigInt(A.dDec)).toString() };
     try {
-      const c = await call(this.slot.account, "sign_action", { position_id: pid, action: a, gas: EVM_GAS }, { gas: SIGN_GAS });
+      const c = await call(this.slot.account, "sign_action", { position_id: pid, action: a, gas: await evmGas() }, { gas: SIGN_GAS });
       return { refused: false, message: "the contract accepted it", hash: c.hash };
     } catch (e) {
       return { refused: true, message: (e as Error).message.replace(/^Smart contract panicked: /, "").slice(0, 160), hash: (e as { hash?: string }).hash };
@@ -160,22 +193,31 @@ export class DemoRun {
     if (plan.supplyUnits) {
       const held = await balance(A.collateral, addr);
       if (held < plan.supplyUnits) {
-        await ensureTokens(this.w, A.collateral, plan.supplyUnits - held);
+        await this.obtain(A.collateral, plan.supplyUnits - held);
         await write(this.w, A.collateral, erc20Abi, "transfer", [addr, plan.supplyUnits - held]);
       }
       await this.sign(pid, { type: "supply", amount: plan.supplyUnits.toString() }, "reset", "supply the missing collateral");
     }
     if (plan.repayUnits) {
       // send only what the position doesn't already hold, so a retried reset never sends twice
-      const held = await balance(A.debt, addr);
+      let held = await balance(A.debt, addr);
       if (held < plan.repayUnits) {
-        await ensureTokens(this.w, A.debt, plan.repayUnits - held);
-        this.hooks.tx?.(`Reset: ${A.dSym} sent into the position for the repay`, "sepolia", await write(this.w, A.debt, erc20Abi, "transfer", [addr, plan.repayUnits - held]));
+        // no faucet for the debt asset (Base/Arbitrum Sepolia): send what the payout holds (the run's
+        // borrows), so interest can leave the rest a hair under 1.17, never a failed reset
+        let send = plan.repayUnits - held;
+        if (tokenSource(A.debt, cfg.aave) === "none") {
+          const own = await balance(A.debt, this.w.address);
+          if (own < send) send = own;
+        } else await this.obtain(A.debt, send);
+        if (send > 0n) {
+          this.hooks.tx?.(`Reset: ${A.dSym} sent into the position for the repay`, "sepolia", await write(this.w, A.debt, erc20Abi, "transfer", [addr, send]));
+          held += send;
+        }
       }
       // repay everything the position holds: debt-asset left in the position would be refunded by the
       // next rescue as a stray payment (an extra payout); a slightly higher HF is borrowed back next run
-      const repay = held > plan.repayUnits ? held : plan.repayUnits;
-      await this.sign(pid, { type: "repay", amount: { exact: repay.toString() } }, "reset", "repay to HF 1.17");
+      const repay = held > plan.repayUnits ? held : plan.repayUnits > held && tokenSource(A.debt, cfg.aave) === "none" ? held : plan.repayUnits;
+      if (repay > 0n) await this.sign(pid, { type: "repay", amount: { exact: repay.toString() } }, "reset", "repay to HF 1.17");
     }
     if (plan.borrowUnits) await this.borrowTo(pid, A, DEMO.baseHfBps, "reset");
     if (plan.withdrawUnits) await this.sign(pid, { type: "withdraw", amount: { exact: plan.withdrawUnits.toString() } }, "reset", "withdraw the extra collateral to the payout");
@@ -233,7 +275,7 @@ export class DemoRun {
       const addr = (await pos(pid)).evm_address as Address;
       // exactly the owed units, in the claim asset; skip if a resumed run already sent them
       if (units > 0n && (await balance(A.collateral, addr)) < units) {
-        await ensureTokens(this.w, A.collateral, units);
+        await this.obtain(A.collateral, units);
         const tx = await write(this.w, A.collateral, erc20Abi, "transfer", [addr, units]);
         this.hooks.tx?.(`Buy-back: the demo borrower pays exactly the owed ${A.cSym} into the position`, "sepolia", tx);
         this.hooks.step("buyback", { rescueId: rid, tx });

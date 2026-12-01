@@ -151,6 +151,8 @@ export const cfg = {
     dai: book.DAI as `0x${string}`,
     /** Aave's WETH gateway (Base and Base Sepolia books). */
     wethGateway: book.AAVE_WETH_GATEWAY as `0x${string}` | undefined,
+    /** The chain's wrapped ETH, where the book names it: wrapped from ETH, never minted. */
+    weth: book.WETH as `0x${string}` | undefined,
   },
   forkAdmin: book.FORK_ADMIN as `0x${string}`,
 };

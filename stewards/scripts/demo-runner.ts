@@ -1,8 +1,11 @@
 // The demo runner: a visitor's click on the web page starts a real testnet rescue on one of two
-// demo borrowers' positions (NEAR testnet + Sepolia). Serves POST /demo/start and GET /demo/status.
+// demo borrowers' positions (NEAR testnet + one testnet EVM chain). Serves POST /demo/start and
+// GET /demo/status. One process per chain:
 //
 //   STEAD_EVM=sepolia NEAR_CONTRACT_ID=sepolia-demo.steadfi.testnet STEAD_MARKET_ID=1 \
 //     npx tsx scripts/demo-runner.ts [--port 8789] [--host 127.0.0.1]
+//   STEAD_EVM=base-sepolia NEAR_CONTRACT_ID=multi.steadfi.testnet STEAD_MARKET_ID=0 \
+//     DEMO_COLLATERAL_USD=80 DEMO_COLLATERAL_USD_POOLED=160 DEMO_MAX_PER_DAY=30 npx tsx scripts/demo-runner.ts
 //   ... scripts/demo-runner.ts --prepare     register and open each demo position once, then exit
 //
 // Limits: 2 runs at a time (one per demo borrower), 2 min between starts, 1 start per visitor per
@@ -20,11 +23,19 @@ import { accountData, balance } from "../src/fork.js";
 import { marketAssets } from "../src/market.js";
 import { view } from "../src/near.js";
 import { DEMO, DEMO_KINDS, STEP_TEXT, BREAK_TEXT, allowancePerDay, checkTry, type RunTx, checkSigners, freshGate, refuelPlan, route, visitorOf, MAX_BODY, type Budget, type GateState, type Step } from "../src/demogate.js";
-import { DemoRun, type DemoSlot } from "../src/demorun.js";
+import { DemoRun, tokenSource, type DemoSlot } from "../src/demorun.js";
+import { TESTETH, checkTestEthLimits, checkTestEthRequest, freshTestEth, recordTestEth, type TestEthState } from "../src/testeth.js";
+import { deriveHome, mpcAccount } from "../src/mpcsign.js";
 import { scrub } from "../src/chainread.js";
 import { sleep } from "../src/log.js";
 
-if (cfg.evm !== "sepolia") throw new Error("run with STEAD_EVM=sepolia");
+// testnets only: the demo signs and spends without anyone watching
+const DEMO_CHAINS = ["sepolia", "base-sepolia", "arbitrum-sepolia"] as const;
+if (!(DEMO_CHAINS as readonly string[]).includes(cfg.evm)) throw new Error(`run with STEAD_EVM set to one of ${DEMO_CHAINS.join(", ")}`);
+const EVM_NAME: Record<string, string> = { sepolia: "Sepolia", "base-sepolia": "Base Sepolia", "arbitrum-sepolia": "Arbitrum Sepolia" };
+/** This chain's demo sizes (Sepolia keeps the defaults) and its daily cap on top of the funds' pacing. */
+const SIZE = { single: Number(env("DEMO_COLLATERAL_USD", String(DEMO.collateralUsd))), pooled: Number(env("DEMO_COLLATERAL_USD_POOLED", String(DEMO.collateralUsdPooled))) };
+const MAX_PER_DAY = Number(env("DEMO_MAX_PER_DAY", "1000000"));
 const arg = (n: string) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : undefined);
 const port = Number(arg("--port") ?? 8789);
 const host = arg("--host") ?? "127.0.0.1";
@@ -56,6 +67,8 @@ interface Saved {
   sponsorDone?: Record<string, number>;
   /** What the faucet and the sponsor sent each visitor (a week), for their page on any device. */
   receipts?: Receipts;
+  /** "Get test ETH" (Base/Arbitrum Sepolia): who was sent what, when; used nonces. */
+  testeth?: TestEthState;
   /** Finished runs, newest first (kept across restarts for the page's history). */
   history?: { slot: number; kind: string; runId: string; rescueId: number | null; outcome: string; error: string | null; startedAt: number; endedAt: number; txs: RunTx[] }[];
   slots: Omit<DemoSlot, "evmKey">[];
@@ -73,12 +86,25 @@ function save() {
   writeFileSync(`${STATE}.tmp`, JSON.stringify(saved, null, 1));
   renameSync(`${STATE}.tmp`, STATE); // atomic
 }
-const slotOf = (i: number): DemoSlot => ({ ...saved.slots[i], evmKey: env(`DEMO_${i + 1}_EVM_KEY`) as Hex });
+const slotOf = (i: number): DemoSlot => ({ ...saved.slots[i], evmKey: env(`DEMO_${i + 1}_EVM_KEY`) as Hex, restUsd: (DEMO_KINDS[i] ?? "single") === "pooled" ? SIZE.pooled : SIZE.single });
 const say = (m: string) => console.log(`${new Date().toISOString()} ${m}`);
 
 if (process.argv.includes("--prepare")) {
+  const A0 = await marketAssets();
   for (let i = 0; i < accounts.length; i++) {
     const r = new DemoRun(slotOf(i), { step: () => {}, log: (m) => say(`[${accounts[i]}] ${m}`) });
+    // where collateral is wrapped from ETH (Base/Arbitrum Sepolia), the payout needs that ETH first:
+    // the reserve sends what the resting collateral needs (plus 10 % and 0.01 ETH for gas), once
+    if (tokenSource(A0.collateral, cfg.aave) === "wrap" && saved.slots[i].positionId === null) {
+      const usd = slotOf(i).restUsd ?? DEMO.collateralUsd;
+      const need = (BigInt(usd) * E8 * 10n ** BigInt(A0.cDec) * 11n) / 10n / (await price(A0.collateral)) + 10n ** 16n;
+      const have = (await pub.getBalance({ address: r.payout })) + (await balance(A0.collateral, r.payout));
+      if (have < need) {
+        const h = await reserve.sendTransaction({ to: r.payout, value: need - have, account: reserve.account!, chain: reserve.chain });
+        await pub.waitForTransactionReceipt({ hash: h });
+        say(`[${accounts[i]}] reserve → payout ${r.payout}: ${(Number(need - have) / 1e18).toFixed(4)} ETH (${h})`);
+      }
+    }
     const p = await r.prepare(reserve);
     Object.assign(saved.slots[i], p);
     save();
@@ -95,7 +121,7 @@ for (const s of saved.slots) if (s.positionId === null || !s.restUnits) throw ne
   const px = await price(A.collateral);
   saved.gate.slots.forEach((g, i) => {
     g.kind ??= DEMO_KINDS[i] ?? "single";
-    const usd = g.kind === "pooled" ? DEMO.collateralUsdPooled : DEMO.collateralUsd;
+    const usd = g.kind === "pooled" ? SIZE.pooled : SIZE.single;
     const want = (BigInt(usd) * E8 * 10n ** BigInt(A.cDec)) / px;
     const have = BigInt(saved.slots[i].restUnits!);
     const off = have > want ? have - want : want - have;
@@ -117,14 +143,17 @@ async function refreshBudget() {
     const reporterYocto = BigInt(((await r.json()) as { result: { amount: string } }).result.amount);
     const a = allowancePerDay({ reserveWei, gasPriceWei, reporterYocto, now: Date.now() });
     const today = new Date().toISOString().slice(0, 10);
-    budget = { leftToday: a.perDay - (saved.gate.day === today ? saved.gate.startsToday : 0), canPayOne: a.canPayOne };
+    budget = { leftToday: Math.min(a.perDay, MAX_PER_DAY) - (saved.gate.day === today ? saved.gate.startsToday : 0), canPayOne: a.canPayOne };
     budgetNote = `reserve ${(Number(reserveWei) / 1e18).toFixed(3)} ETH, gas ${(Number(gasPriceWei) / 1e9).toFixed(2)} gwei, reporter ${(Number(reporterYocto / 10n ** 21n) / 1000).toFixed(1)} NEAR: ${a.perDay} runs/day`;
     if (reporterYocto < 20n * 10n ** 24n) say(`WARNING reporter below 20 NEAR (${budgetNote})`);
   } catch (e) {
     budgetNote = `budget check failed: ${scrub((e as Error).message)}`; // keep the last good budget
   }
 }
-const FLOOR = { position: [4n, 10n], payout: [5n, 15n], steward: [20n, 50n] } as const; // milli-ETH: floor, fill to
+// milli-ETH: floor, fill to. Where collateral is wrapped from ETH the payout wraps the buy-back from its
+// ETH too (a pooled one is ~0.03 ETH), so it keeps more: DEMO_PAYOUT_ETH_MILLI="40,70".
+const payoutMilli = env("DEMO_PAYOUT_ETH_MILLI", "5,15").split(",").map((x) => BigInt(x.trim()));
+const FLOOR = { position: [4n, 10n], payout: [payoutMilli[0], payoutMilli[1]], steward: [20n, 50n] } as const;
 async function refuel() {
   try {
     const targets: { address: string; kind: keyof typeof FLOOR }[] = [];
@@ -233,7 +262,10 @@ function status() {
   const now = Date.now();
   const free = saved.gate.slots.filter((s) => !s.run).length;
   return {
-    label: "DEMO · NEAR testnet and Sepolia",
+    label: `DEMO · NEAR testnet and ${EVM_NAME[cfg.evm]}`,
+    /** The EVM chain the run's transactions are on (the page links them to its explorer). */
+    evmChain: cfg.evm,
+    contract: cfg.contract,
     generated: now,
     slots: saved.gate.slots.map((s, i) => ({
       slot: i,
@@ -375,6 +407,43 @@ async function serveSponsor(body: string, origin: string | undefined, visitor: s
   }
 }
 
+/** The public key is a full-access key of the account (a function-call key can't vouch for it). */
+async function fullAccessKey(accountId: string, publicKey: string): Promise<boolean> {
+  const r = await fetch(cfg.nearRpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_access_key", finality: "final", account_id: accountId, public_key: publicKey } }), signal: AbortSignal.timeout(10_000) });
+  const j = (await r.json()) as { result?: { permission: unknown } };
+  return j.result?.permission === "FullAccess";
+}
+let testEthBusy = false;
+/** "Get test ETH": a NEAR-signed request; 0.025 ETH to the account's home address on this chain. */
+async function serveTestEth(body: string): Promise<{ status: number; json: unknown }> {
+  if (cfg.evm === "sepolia") return { status: 404, json: { error: "Sepolia has its own faucet" } };
+  if (testEthBusy) return { status: 429, json: { error: "sending to someone else; try again in a few seconds" } };
+  testEthBusy = true;
+  try {
+    saved.testeth ??= freshTestEth();
+    const now = Date.now();
+    const v = checkTestEthRequest(body, cfg.evm, saved.testeth, now);
+    if (!v.ok) return { status: v.status, json: { error: v.error } };
+    if (!(await fullAccessKey(v.req.account, v.req.publicKey))) return { status: 403, json: { error: `that key isn't a full-access key of ${v.req.account}` } };
+    const lim = checkTestEthLimits(saved.testeth, v.key, now, await pub.getBalance({ address: reserve.address }));
+    if (!lim.ok) return { status: lim.status, json: { error: lim.error, already: lim.already ?? null } };
+    const to = await deriveHome(v.req.account, mpcAccount("testnet"));
+    recordTestEth(saved.testeth, v.key, v.req.nonce, now, to);
+    save(); // recorded before sending: a restart never sends twice
+    const hash = await reserve.sendTransaction({ to, value: TESTETH.amountWei, account: reserve.account!, chain: reserve.chain });
+    saved.testeth.served[v.key] = { ...saved.testeth.served[v.key], state: "sent", hash };
+    save();
+    await pub.waitForTransactionReceipt({ hash });
+    say(`test ETH ${v.req.account} → ${to}: ${hash}`);
+    return { status: 200, json: { sent: { hash, to, wei: TESTETH.amountWei.toString(), chain: cfg.evm } } };
+  } catch (e) {
+    say(`test ETH failed: ${scrub((e as Error).message)}`);
+    return { status: 502, json: { error: "the send failed; nothing was sent twice. Try again in a minute." } };
+  } finally {
+    testEthBusy = false;
+  }
+}
+
 const readBody = (req: IncomingMessage) =>
   new Promise<string>((ok) => {
     let b = "";
@@ -398,6 +467,12 @@ createServer(async (req, res) => {
     if (req.method !== "POST") return void res.writeHead(405, headers).end('{"error":"POST only"}');
     if (!sponsorReady) return void res.writeHead(503, headers).end('{"error":"the sponsor is not set up"}');
     const r = await serveSponsor(body, origin, visitorOf(req.headers, req.socket.remoteAddress));
+    return void res.writeHead(r.status, headers).end(JSON.stringify(r.json));
+  }
+  if (req.url?.split("?")[0] === "/demo/testeth") {
+    if (req.method !== "POST") return void res.writeHead(405, headers).end('{"error":"POST only"}');
+    if (!origin || !ORIGINS.includes(origin)) return void res.writeHead(403, headers).end('{"error":"not from the site"}');
+    const r = await serveTestEth(body);
     return void res.writeHead(r.status, headers).end(JSON.stringify(r.json));
   }
   if (req.url?.split("?")[0] === "/demo/receipts") {

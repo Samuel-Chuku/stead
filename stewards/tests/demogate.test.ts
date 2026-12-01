@@ -143,6 +143,10 @@ describe("the run", () => {
     expect(() => checkSigners(["demo.steadfi.testnet", "demo-2.steadfi.testnet"], ["borrower.steadfi.testnet"])).not.toThrow();
     for (const bad of [["borrower.steadfi.testnet"], ["reporter.steadfi.testnet"], ["deep.steadfi.testnet"], ["sepolia-demo.steadfi.testnet"], [], ["demo.steadfi.testnet", "demo.steadfi.testnet"]])
       expect(() => checkSigners(bad, ["borrower.steadfi.testnet"])).toThrow();
+    // the other testnets' demo borrowers, and only those names
+    expect(() => checkSigners(["stead-demo-base-1.testnet", "stead-demo-base-2.testnet"], [])).not.toThrow();
+    expect(() => checkSigners(["stead-demo-arb-1.testnet"], [])).not.toThrow();
+    for (const bad of ["stead-demo-base-1.near", "stead-demo-mainnet-1.testnet", "x.stead-demo-base-1.testnet", "stead-demo-base.testnet"]) expect(() => checkSigners([bad], [])).toThrow();
   });
 });
 

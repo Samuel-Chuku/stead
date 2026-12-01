@@ -145,10 +145,10 @@ export function refuelPlan(wallets: { address: string; balanceWei: bigint; floor
 export type Step = "trigger" | "reading" | "auction" | "topup" | "buyback" | "payouts" | "settling" | "reset" | "done" | "stopped";
 /** What the page shows for each step (the runner's own steps; the board takes over from the auction). */
 export const STEP_TEXT: Record<Step, string> = {
-  trigger: "Demo borrower borrows on Aave Sepolia",
+  trigger: "Demo borrower borrows on Aave",
   reading: "Waiting for the proven reading",
   auction: "Auction open",
-  topup: "Winner tops up on Sepolia",
+  topup: "Winner tops up the collateral",
   buyback: "Demo borrower buys back",
   payouts: "Claim owner paid",
   settling: "Buy-back missed: settlement running",
@@ -250,7 +250,8 @@ export function resetPlan(a: ResetIn): { supplyUnits: bigint; repayUnits: bigint
 export function checkSigners(demoAccounts: string[], forbidden: string[]): void {
   if (!demoAccounts.length) throw new Error("no demo borrower accounts configured");
   for (const a of demoAccounts) {
-    if (!/^demo(-\d+)?\.[a-z0-9._-]+$/.test(a)) throw new Error(`refusing to sign for ${a}: not a demo borrower account`);
+    // demo.<parent> / demo-2.<parent> (Sepolia), or the other testnets' stead-demo-<chain>-<n>.testnet
+    if (!/^demo(-\d+)?\.[a-z0-9._-]+$/.test(a) && !/^stead-demo-(base|arb)-\d+\.testnet$/.test(a)) throw new Error(`refusing to sign for ${a}: not a demo borrower account`);
     if (forbidden.includes(a)) throw new Error(`refusing to sign for ${a}: reserved account`);
   }
   if (new Set(demoAccounts).size !== demoAccounts.length) throw new Error("a demo account is listed twice");

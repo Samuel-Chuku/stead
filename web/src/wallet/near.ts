@@ -154,6 +154,15 @@ export async function nearCall(receiverId: string, method: string, args: object,
   } as any);
 }
 
+/** Sign a message with the connected wallet's key (NEP-413), without sending a transaction. Used to
+ *  prove an account is the visitor's (Get test ETH). Wallets that can't sign messages say so. */
+export async function nearSignMessage(message: string, recipient: string, nonce: Uint8Array): Promise<{ accountId: string; publicKey: string; signature: string }> {
+  const c = await load();
+  const w: any = await c.wallet();
+  if (typeof w.signMessage !== "function") throw new Error("this wallet can't sign messages: try HOT, Meteor or MyNearWallet");
+  return w.signMessage({ message, recipient, nonce });
+}
+
 /** Send NEAR from the connected wallet (a plain transfer). */
 export async function nearTransfer(receiverId: string, yocto: bigint): Promise<any> {
   const c = await load();

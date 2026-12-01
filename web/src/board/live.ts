@@ -8,6 +8,7 @@ import { boardAt, isPooled } from "./model";
 import { icon } from "../icons";
 import { bindModeSwitch, modeSwitch, mountBoard, type BoardMode } from "./view";
 import { ago, agoText } from "../time";
+import { chainChip } from "../chainchip";
 
 /** Seconds the board runs behind the chain: the feed sees an event ~3–5 s after it lands. */
 export const DELAY_S = 6;
@@ -47,6 +48,19 @@ export function screenFor(feed: LiveFeed | null, lastOkMs: number | null, starte
 
 /** One steward covering the top-up, or several sharing it (a top-up larger than any one's capacity). */
 export type DemoKind = "single" | "pooled";
+/** The testnets DEMO runs on: Sepolia (the original demo contract, LINK/DAI) and the multi-chain
+ *  contract's Base Sepolia and Arbitrum Sepolia markets (WETH/USDC). Each has its own runner. */
+export type DemoChain = "sepolia" | "base-sepolia" | "arbitrum-sepolia";
+export const DEMO_CHAINS: Record<DemoChain, { name: string; contract: string; story: string; path: string; explorer: { host: string; label: string }; c: string; d: string; minutes: [number, number] }> = {
+  sepolia: { name: "Sepolia", contract: "sepolia-demo.steadfi.testnet", story: "sepolia-demo", path: "/demo", explorer: { host: "sepolia.etherscan.io", label: "Etherscan" }, c: "LINK", d: "DAI", minutes: [5, 9] },
+  "base-sepolia": { name: "Base Sepolia", contract: "multi.steadfi.testnet", story: "multi", path: "/demo/base-sepolia", explorer: { host: "sepolia.basescan.org", label: "Basescan" }, c: "WETH", d: "USDC", minutes: [5, 7] },
+  "arbitrum-sepolia": { name: "Arbitrum Sepolia", contract: "multi.steadfi.testnet", story: "multi", path: "/demo/arbitrum-sepolia", explorer: { host: "sepolia.arbiscan.io", label: "Arbiscan" }, c: "WETH", d: "USDC", minutes: [5, 7] },
+};
+/** ?demo=<chain>; Sepolia when absent or unknown. */
+export const demoChainOf = (search: string): DemoChain => {
+  const v = new URLSearchParams(search).get("demo");
+  return v && v in DEMO_CHAINS ? (v as DemoChain) : "sepolia";
+};
 export type DemoStep = "trigger" | "reading" | "auction" | "topup" | "buyback" | "payouts" | "settling" | "reset" | "done" | "stopped";
 export type RunTx = { at: number; label: string; chain: "near" | "sepolia"; hash: string; step?: DemoStep };
 /** The live position tracker's reading: the position on Aave, read by the runner every 5 s. */
@@ -79,14 +93,20 @@ export const STEP_EXPLAIN: Record<DemoStep, string> = {
   done: "Done.",
   stopped: "Stopped.",
 };
-const txHref = (t: RunTx) => (t.chain === "near" ? `https://testnet.nearblocks.io/txns/${t.hash}` : `https://sepolia.etherscan.io/tx/${t.hash}`);
+/** The step explanation in this chain's tokens (Sepolia's demo is LINK/DAI, the others WETH/USDC). */
+export const stepExplain = (step: DemoStep, ch: DemoChain) => {
+  const { c, d } = DEMO_CHAINS[ch];
+  return STEP_EXPLAIN[step].replace(/\bDAI\b/g, d).replace(/\bLINK\b/g, c);
+};
+let demoChain: DemoChain = "sepolia";
+const txHref = (t: RunTx) => (t.chain === "near" ? `https://testnet.nearblocks.io/txns/${t.hash}` : `https://${DEMO_CHAINS[demoChain].explorer.host}/tx/${t.hash}`);
 /** The run log, newest first, ending (at the bottom) on the position the rescue starts from. */
 const runLog = (all: RunTx[], start?: { positionId: number | null; at: number }) => {
   const txs = rescueTxs(all).slice().reverse();
   const origin = start && start.positionId !== null ? `<li class="st-runlog-origin"><span class="st-runlog-time">${ago(start.at)}</span><span class="st-runlog-label">Start: position ${start.positionId}, created for the demo and at rest (health 1.17)</span></li>` : "";
   return txs.length || origin
     ? `<div class="st-runlog-sort">NEWEST FIRST</div><ol class="st-runlog">${txs
-        .map((t) => `<li><span class="st-runlog-time">${ago(t.at)}</span><span class="st-runlog-label">${esc(t.label)}</span><a class="st-txlink" href="${txHref(t)}" target="_blank" rel="noopener"><span>${t.chain === "near" ? "NearBlocks" : "Etherscan"}</span><span class="st-txlink-where">${t.hash.slice(0, 8)}…</span>${icon("external", 12)}</a></li>`)
+        .map((t) => `<li><span class="st-runlog-time">${ago(t.at)}</span><span class="st-runlog-label">${esc(t.label)}</span><a class="st-txlink" href="${txHref(t)}" target="_blank" rel="noopener"><span>${t.chain === "near" ? "NearBlocks" : DEMO_CHAINS[demoChain].explorer.label}</span><span class="st-txlink-where">${t.hash.slice(0, 8)}…</span>${icon("external", 12)}</a></li>`)
         .join("")}${origin}</ol>`
     : "";
 };
@@ -108,13 +128,13 @@ function trackerHtml(positionId: number | null, p: DemoPosition | null, now: num
   const under = hf !== null && hf < 1.15;
   const age = p ? Math.max(0, Math.round((now - p.at) / 1000)) : null;
   return `<div class="st-demo-track" role="status" aria-label="Live position tracker">
-    <div class="st-demo-track-head"><span class="st-lamp st-lamp-live" aria-hidden="true"></span><span class="st-label">LIVE · POSITION ${positionId} ON AAVE SEPOLIA</span><span class="st-demo-track-age">${age === null ? "reading…" : `read ${age} s ago`}</span></div>
+    <div class="st-demo-track-head"><span class="st-lamp st-lamp-live" aria-hidden="true"></span><span class="st-label">LIVE · POSITION ${positionId} ON AAVE ${DEMO_CHAINS[demoChain].name.toUpperCase()}</span><span class="st-demo-track-age">${age === null ? "reading…" : `read ${age} s ago`}</span></div>
     <dl class="st-demo-track-figs">
-      <div><dt>HEALTH FACTOR</dt><dd class="st-num${under ? " is-exposed" : ""}">${hf !== null ? hf.toFixed(3) : p ? '<span class="st-demo-track-word">no debt</span>' : "…"}</dd><dd class="st-demo-track-sub">${hf !== null ? `${under ? "under" : "above"} the 1.15 trigger · LINK can fall ${((1 - 1 / hf) * 100).toFixed(1)}% before liquidation` : "&nbsp;"}</dd></div>
-      <div><dt>COLLATERAL</dt><dd class="st-num">${p ? usd8(p.collBase) : "…"}</dd><dd class="st-demo-track-sub">LINK supplied</dd></div>
-      <div><dt>DEBT</dt><dd class="st-num">${p ? usd8(p.debtBase) : "…"}</dd><dd class="st-demo-track-sub">DAI borrowed</dd></div>
+      <div><dt>HEALTH FACTOR</dt><dd class="st-num${under ? " is-exposed" : ""}">${hf !== null ? hf.toFixed(3) : p ? '<span class="st-demo-track-word">no debt</span>' : "…"}</dd><dd class="st-demo-track-sub">${hf !== null ? `${under ? "under" : "above"} the 1.15 trigger · ${DEMO_CHAINS[demoChain].c} can fall ${((1 - 1 / hf) * 100).toFixed(1)}% before liquidation` : "&nbsp;"}</dd></div>
+      <div><dt>COLLATERAL</dt><dd class="st-num">${p ? usd8(p.collBase) : "…"}</dd><dd class="st-demo-track-sub">${DEMO_CHAINS[demoChain].c} supplied</dd></div>
+      <div><dt>DEBT</dt><dd class="st-num">${p ? usd8(p.debtBase) : "…"}</dd><dd class="st-demo-track-sub">${DEMO_CHAINS[demoChain].d} borrowed</dd></div>
     </dl>
-    <p class="st-demo-track-note">These transactions are happening in real time on NEAR testnet and Sepolia: the position is read from Aave every 5 seconds, and each transaction is added to the run log below as it is sent.${p ? ` <a class="st-textlink" href="https://sepolia.etherscan.io/address/${p.evm}" target="_blank" rel="noopener">The position on Etherscan</a>.` : ""}</p>
+    <p class="st-demo-track-note">These transactions are happening in real time on NEAR testnet and ${DEMO_CHAINS[demoChain].name}: the position is read from Aave every 5 seconds, and each transaction is added to the run log below as it is sent.${p ? ` <a class="st-textlink" href="https://${DEMO_CHAINS[demoChain].explorer.host}/address/${p.evm}" target="_blank" rel="noopener">The position on ${DEMO_CHAINS[demoChain].explorer.label}</a>.` : ""}</p>
   </div>`;
 }
 /** The steps a demo run shows, in order (settling replaces buy-back when the window runs out). */
@@ -192,6 +212,8 @@ const newToken = () => {
 
 export function mountLive(root: HTMLElement, onMode: (m: BoardMode) => void, mode: "live" | "demo" = "live", only?: (r: FeedRescue) => boolean): () => void {
   const demo = mode === "demo";
+  demoChain = demo ? demoChainOf(location.search) : "sepolia";
+  const D = DEMO_CHAINS[demoChain];
   const started = Date.now();
   let feed: LiveFeed | null = null;
   let lastOk: number | null = null;
@@ -237,7 +259,7 @@ export function mountLive(root: HTMLElement, onMode: (m: BoardMode) => void, mod
 
   async function pollDemo() {
     try {
-      const r = await fetch(`${feedUrl()}/demo/status`, { signal: AbortSignal.timeout(5000), cache: "no-store" });
+      const r = await fetch(`${feedUrl()}${D.path}/status`, { signal: AbortSignal.timeout(5000), cache: "no-store" });
       status = r.ok ? await r.json() : null;
     } catch {
       status = null;
@@ -253,7 +275,7 @@ export function mountLive(root: HTMLElement, onMode: (m: BoardMode) => void, mod
     refusal = null;
     renderDemo(true);
     try {
-      const r = await fetch(`${feedUrl()}/demo/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: newToken(), kind }), signal: AbortSignal.timeout(10_000) });
+      const r = await fetch(`${feedUrl()}${D.path}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: newToken(), kind }), signal: AbortSignal.timeout(10_000) });
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.runId) {
         mine = j.runId;
@@ -267,10 +289,10 @@ export function mountLive(root: HTMLElement, onMode: (m: BoardMode) => void, mod
   }
 
   async function tryBreak(runId: string, action: "withdraw" | "borrow") {
-    tryResult = `Asking the contract to ${action === "withdraw" ? "withdraw 1 LINK" : "borrow 1 DAI"}…`;
+    tryResult = `Asking the contract to ${action === "withdraw" ? `withdraw 1 ${D.c}` : `borrow 1 ${D.d}`}…`;
     renderDemo(true);
     try {
-      const r = await fetch(`${feedUrl()}/demo/try`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ runId, action }), signal: AbortSignal.timeout(30_000) });
+      const r = await fetch(`${feedUrl()}${D.path}/try`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ runId, action }), signal: AbortSignal.timeout(30_000) });
       const j = await r.json().catch(() => ({}));
       tryResult = r.ok ? (j.refused ? `Refused by the contract: "${j.message}". The refusal is on NEAR testnet, in the run log below.` : "The contract accepted it: that should never happen, please report it.") : j.error ?? "The demo runner refused the attempt.";
     } catch {
@@ -301,12 +323,12 @@ export function mountLive(root: HTMLElement, onMode: (m: BoardMode) => void, mod
           return `<li class="${i < idx ? "is-done" : i === idx ? "is-now" : ""}"${i === idx ? ' aria-current="step"' : ""}><span class="st-demo-dot" aria-hidden="true"></span>${title}</li>`;
         }).join("")}</ol>
         ${trackerHtml(wslot?.positionId ?? null, wslot?.position ?? null, now)}
-        <p class="st-demo-now"><strong>${esc(watching.stepText)}.</strong> ${esc(STEP_EXPLAIN[watching.step])}${watching.error ? ` <span class="st-demo-err">${esc(watching.error)}; retrying from the chain state.</span>` : ""}</p>
+        <p class="st-demo-now"><strong>${esc(watching.stepText)}.</strong> ${esc(stepExplain(watching.step, demoChain))}${watching.error ? ` <span class="st-demo-err">${esc(watching.error)}; retrying from the chain state.</span>` : ""}</p>
         ${locked ? `<div class="st-break"><div class="st-break-text"><strong>Try to break it.</strong> While the claim is open the borrower may only repay or add collateral. Ask the contract for something else and watch it refuse, on chain.</div>
-          <div class="st-break-buttons"><button type="button" class="st-secondary st-cut" data-break="withdraw">Try to withdraw 1 LINK</button><button type="button" class="st-secondary st-cut" data-break="borrow">Try to borrow 1 DAI</button></div>
+          <div class="st-break-buttons"><button type="button" class="st-secondary st-cut" data-break="withdraw">Try to withdraw 1 ${D.c}</button><button type="button" class="st-secondary st-cut" data-break="borrow">Try to borrow 1 ${D.d}</button></div>
           ${tryResult ? `<p class="st-break-result" role="status">${esc(tryResult)}</p>` : ""}</div>` : ""}
         <div class="st-label st-runlog-head">RUN LOG · EVERY TRANSACTION OF THIS RESCUE, AS IT IS SENT</div>${runLog(watching.txs ?? [], { positionId: wslot?.positionId ?? null, at: watching.startedAt })}
-        ${watching.rescueId !== null ? `<p class="st-demo-story"><a class="st-textlink" href="?rescue=sepolia-demo:${watching.rescueId}#/rescues">Rescue ${watching.rescueId}'s full story</a> appears a few minutes after it ends: every step from the trigger to the payouts, each with its transaction.</p>` : ""}
+        ${watching.rescueId !== null ? `<p class="st-demo-story"><a class="st-textlink" href="?rescue=${D.story}:${watching.rescueId}#/rescues">Rescue ${watching.rescueId}'s full story</a> appears a few minutes after it ends: every step from the trigger to the payouts, each with its transaction.</p>` : ""}
       </div>`
       : ended
         ? `<p class="st-demo-now">Your demo rescue${ended.rescueId !== null ? ` ${ended.rescueId}` : ""} ended: ${ended.outcome === "bought_back" ? "bought back, the steward paid exactly what it was owed" : ended.outcome === "settled" ? "the buy-back window ran out and the claim was settled" : esc(ended.outcome)}.</p>`
@@ -314,9 +336,12 @@ export function mountLive(root: HTMLElement, onMode: (m: BoardMode) => void, mod
     ctl.innerHTML = `
       <div class="st-demo-head">
         <div>
-          <div class="st-label">DEMO · NEAR TESTNET AND SEPOLIA</div>
+          <div class="st-label">DEMO · NEAR TESTNET AND ${D.name.toUpperCase()}</div>
           <h2 class="st-demo-title">Start a real rescue</h2>
-          <p class="st-demo-body">A demo borrower borrows on Aave Sepolia until its health factor falls below 1.15. The keeper's proven reading opens a real auction; the stewards bid, top up, and are paid back, all on testnets. Pick one steward covering the top-up (about 5 minutes) or a pooled rescue, a top-up too large for any one steward, shared from the lowest premium up (about 9 minutes).</p>
+          <div class="st-demo-chains" role="group" aria-label="Testnet to run the demo on">${(Object.keys(DEMO_CHAINS) as DemoChain[])
+            .map((k) => `<button type="button" class="st-demo-chainbtn" data-demo-chain="${k}" aria-pressed="${k === demoChain}">${chainChip(k)}<span class="st-demo-chainpair">${DEMO_CHAINS[k].c}/${DEMO_CHAINS[k].d}</span></button>`)
+            .join("")}</div>
+          <p class="st-demo-body">A demo borrower borrows on Aave ${D.name} until its health factor falls below 1.15. The keeper's proven reading opens a real auction; the stewards bid, top up, and are paid back, all on testnets. Pick one steward covering the top-up (about ${D.minutes[0]} minutes) or a pooled rescue, a top-up too large for any one steward, shared from the lowest premium up (about ${D.minutes[1]} minutes).</p>
         </div>
         <div class="st-demo-go">
           ${(["single", "pooled"] as DemoKind[])
@@ -331,10 +356,18 @@ export function mountLive(root: HTMLElement, onMode: (m: BoardMode) => void, mod
       </div>
       ${stepper}
       ${status?.history?.length ? `<details class="st-demo-history"${watching ? "" : " open"}><summary>Recent demo rescues (${status.history.length})</summary><ul>${status.history
-        .map((h) => `<li><span class="st-demo-hist-when">${ago(h.startedAt)}</span><span>${h.kind === "pooled" ? "Pooled" : "One steward"}</span><span>${h.rescueId !== null ? `Rescue ${h.rescueId}` : "—"}</span><span>${h.outcome === "bought_back" ? "Bought back" : h.outcome === "settled" ? "Settled" : esc(h.outcome)}</span><span>${rescueTxs(h.txs).length} transactions</span>${h.rescueId !== null ? `<a class="st-textlink" href="?rescue=sepolia-demo:${h.rescueId}#/rescues">The whole story</a>` : ""}</li>`)
+        .map((h) => `<li><span class="st-demo-hist-when">${ago(h.startedAt)}</span><span>${h.kind === "pooled" ? "Pooled" : "One steward"}</span><span>${h.rescueId !== null ? `Rescue ${h.rescueId}` : "—"}</span><span>${h.outcome === "bought_back" ? "Bought back" : h.outcome === "settled" ? "Settled" : esc(h.outcome)}</span><span>${rescueTxs(h.txs).length} transactions</span>${h.rescueId !== null ? `<a class="st-textlink" href="?rescue=${D.story}:${h.rescueId}#/rescues">The whole story</a>` : ""}</li>`)
         .join("")}</ul></details>` : ""}`;
     for (const b of ctl.querySelectorAll<HTMLButtonElement>("[data-break]"))
       b.addEventListener("click", () => watching && void tryBreak(watching.runId, b.dataset.break as "withdraw" | "borrow"));
+    for (const b of ctl.querySelectorAll<HTMLButtonElement>("[data-demo-chain]"))
+      b.addEventListener("click", () => {
+        if (b.dataset.demoChain === demoChain) return;
+        const u = new URL(location.href);
+        u.searchParams.set("demo", b.dataset.demoChain === "sepolia" ? "" : b.dataset.demoChain!);
+        history.replaceState(null, "", u);
+        onMode("demo"); // remounts on the chosen chain's runner
+      });
     for (const b of ctl.querySelectorAll<HTMLButtonElement>("[data-demo-start]"))
       b.addEventListener("click", () => {
         const k = b.dataset.demoStart as DemoKind;
@@ -395,12 +428,19 @@ export function mountLive(root: HTMLElement, onMode: (m: BoardMode) => void, mod
     }
   }
 
-  function frame() {
+  let drawnAt = 0;
+  function frame(now: number) {
+    // at most 30 redraws a second: the motion is CSS transitions, the data changes far less often
+    if (now - drawnAt < 33) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    drawnAt = now;
     if (demo) {
       // only the demo positions' rescues; the visitor's own run first unless they picked another
       const d = demoPick(status, mine);
       const pick = picked ?? (d.rescueId !== null && feed ? feed.rescues.find((r) => r.rescueId === d.rescueId && d.positions.has(r.positionId))?.key : undefined);
-      render(screenFor(feed, lastOk, started, Date.now(), pick, (r) => d.positions.has(r.positionId) && r.contract === DEMO_CONTRACT));
+      render(screenFor(feed, lastOk, started, Date.now(), pick, (r) => d.positions.has(r.positionId) && r.contract === D.contract));
     } else render(screenFor(feed, lastOk, started, Date.now(), picked, only));
     raf = requestAnimationFrame(frame);
   }
@@ -418,6 +458,4 @@ export function mountLive(root: HTMLElement, onMode: (m: BoardMode) => void, mod
   };
 }
 
-/** The demo positions live on the Sepolia demo contract. */
-const DEMO_CONTRACT = "sepolia-demo.steadfi.testnet";
 const esc = (x: string) => x.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

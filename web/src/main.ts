@@ -1,5 +1,6 @@
 // Stead front end: the app shell (sidebar, mobile drawer, theme switch) and hash routes.
 // Pages fill the content column; the shell holds no data of its own.
+import { chainChip } from "./chainchip";
 import { icon, logo, type IconName } from "./icons";
 import { startAgoTicker } from "./time";
 import { mountReplay } from "./board/player";
@@ -114,7 +115,8 @@ function setBoardMode(m: BoardMode) {
   const u = new URL(location.href);
   if (m === "replay") u.searchParams.set("replay", replayId());
   else u.searchParams.delete("replay");
-  if (m === "demo") u.searchParams.set("demo", "");
+  // DEMO keeps the chain it was on (?demo=base-sepolia); Sepolia when none was picked
+  if (m === "demo") u.searchParams.set("demo", u.searchParams.get("demo") ?? "");
   else u.searchParams.delete("demo");
   // choosing LIVE sticks even when nothing is live (otherwise the page opens on a replay)
   if (m === "live") u.searchParams.set("live", "");
@@ -344,9 +346,23 @@ function fill(r: Route) {
       gone = true;
       stop();
     };
-    void import("./own/polyfill")
-      .then(() => import("./own/page"))
-      .then((m) => (gone ? undefined : (stop = m.mountOwn(content))));
+    // testnet: a chain picker on top (?chain=); Sepolia (LINK/DAI, the original page) unless another is picked
+    const q = new URLSearchParams(location.search);
+    const chain = q.get("net") === "mainnet" ? null : q.get("chain") === "base-sepolia" || q.get("chain") === "arbitrum-sepolia" ? q.get("chain") : "sepolia";
+    let body = content;
+    if (chain) {
+      const opts: [string, string][] = [["sepolia", "LINK/DAI"], ["base-sepolia", "WETH/USDC"], ["arbitrum-sepolia", "WETH/USDC"]];
+      content.innerHTML = `<div class="st-trypick" role="group" aria-label="Testnet to protect a position on"><span class="st-label">TESTNET</span>${opts
+        .map(([k, pair]) => `<a class="st-demo-chainbtn" href="?${k === "sepolia" ? "" : `chain=${k}`}#/try" aria-pressed="${k === chain}">${chainChip(k)}<span class="st-demo-chainpair">${pair}</span></a>`)
+        .join("")}</div><div data-trybody></div>`;
+      body = content.querySelector<HTMLElement>("[data-trybody]")!;
+    }
+    if (chain && chain !== "sepolia") {
+      void import("./own/trychain").then((m) => (gone ? undefined : (stop = m.mountTryChain(body, chain as "base-sepolia" | "arbitrum-sepolia"))));
+    } else
+      void import("./own/polyfill")
+        .then(() => import("./own/page"))
+        .then((m) => (gone ? undefined : (stop = m.mountOwn(body))));
   } else if (r === "borrow") {
     content.innerHTML = `<section class="st-panel st-page" aria-busy="true"><div class="st-label">BORROW FROM NEAR</div><p class="st-empty">Loading the wallet tools…</p></section>`;
     let stop = () => {};

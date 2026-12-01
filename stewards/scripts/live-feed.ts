@@ -20,6 +20,7 @@ import { buildRecords, ContractCache, linkRecords, type Records } from "../src/r
 import { ActivityWatch, PAGE, type TxItem } from "../src/activity.js";
 import { recordRescue, walletsOf, windowEnd } from "../src/recorder.js";
 import { summarizeRecording } from "../src/recsummary.js";
+import { demoRoute, parseRunners } from "../src/demoroute.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BLOCKSCOUT_BY_CHAIN, BLOCKSCOUT_ETHEREUM, contractTxs, recentTxs, evmTransfers, NEARDATA, reader, scrub, sleep, tokenSymbol, txLogs, type Reader } from "../src/chainread.js";
@@ -478,9 +479,14 @@ async function loop() {
 /** The demo runner's address inside the stack (not public). Only the /demo/ endpoints below
  *  go through, with the request's origin and the visitor's Cloudflare IP; bodies ≤ 1 KB. */
 const DEMO_RUNNER = process.env.DEMO_RUNNER_URL ?? "";
-function passToRunner(req: IncomingMessage, res: ServerResponse, path: string) {
+/** The other testnets' runners: DEMO_RUNNERS="base-sepolia=http://…,arbitrum-sepolia=http://…",
+ *  reached at /demo/<chain>/<endpoint> (Sepolia keeps /demo/<endpoint>). */
+const DEMO_RUNNERS = parseRunners(process.env.DEMO_RUNNERS ?? "");
+function passToRunner(req: IncomingMessage, res: ServerResponse, rawPath: string) {
   const fail = (code: number, error: string) => void res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify({ error }));
-  if (path !== "/demo/start" && path !== "/demo/status" && path !== "/demo/try" && path !== "/demo/faucet" && path !== "/demo/sponsor" && path !== "/demo/receipts") return fail(404, "not found");
+  const to = demoRoute(rawPath, DEMO_RUNNER, DEMO_RUNNERS);
+  if (!to) return fail(404, "not found");
+  const path = to.path;
   // only the receipts lookup takes a query (near, evm, position); the runner checks each id's form
   const query = path === "/demo/receipts" ? (req.url ?? "").replace(/^[^?]*/, "").slice(0, 200) : "";
   if (!["GET", "POST", "OPTIONS"].includes(req.method ?? "")) return fail(405, "method not allowed");
@@ -496,7 +502,7 @@ function passToRunner(req: IncomingMessage, res: ServerResponse, path: string) {
         const v = req.headers[h];
         if (typeof v === "string") fwd[h] = v;
       }
-      const r = await fetch(`${DEMO_RUNNER}${path}${query}`, { method: req.method, headers: fwd, body: req.method === "POST" ? body : undefined, signal: AbortSignal.timeout(path === "/demo/try" || path === "/demo/faucet" || path === "/demo/sponsor" ? 60_000 : 10_000) });
+      const r = await fetch(`${to.base}${path}${query}`, { method: req.method, headers: fwd, body: req.method === "POST" ? body : undefined, signal: AbortSignal.timeout(path === "/demo/try" || path === "/demo/faucet" || path === "/demo/sponsor" || path === "/demo/testeth" ? 90_000 : 10_000) });
       const out: Record<string, string> = {};
       r.headers.forEach((v, k) => {
         if (k.startsWith("access-control-") || k === "content-type" || k === "cache-control" || k === "vary") out[k] = v;
@@ -706,7 +712,7 @@ if (port) {
     const headers = { "access-control-allow-origin": "*", "content-type": "application/json", "cache-control": "public, max-age=1" };
     const path = req.url?.split("?")[0];
     // the demo runner sits behind this one public address: /demo/* is passed through unchanged
-    if (path?.startsWith("/demo/") && DEMO_RUNNER) return void passToRunner(req, res, path);
+    if (path?.startsWith("/demo/") && (DEMO_RUNNER || Object.keys(DEMO_RUNNERS).length)) return void passToRunner(req, res, path);
     if (req.method !== "GET") return void res.writeHead(405, headers).end('{"error":"read-only"}');
     if (path === "/live.json") {
       const s = snapshot();
