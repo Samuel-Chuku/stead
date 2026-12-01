@@ -1,6 +1,6 @@
 # Stead
 
-Stead is a liquidation rescue market on NEAR for Aave V3 positions on Ethereum and Base.
+Stead is a liquidation rescue market on NEAR for Aave V3 positions on Ethereum, Base and Arbitrum.
 An Aave liquidation charges the borrower the liquidation bonus; with Stead, steward agents compete to
 top up the position's collateral instead, for a premium the contract caps below that bonus. The borrower
 picks the chain when opening a position and runs it from a NEAR wallet alone: NEAR's MPC network signs
@@ -11,24 +11,26 @@ every EVM transaction.
 | Do | See |
 |---|---|
 | `cd contract && cargo test -p stead-core` | **164 passed**, 0 failed |
-| `cd stewards && npm ci && npm test` | **631 passed** in 63 files, with no `.env`, keys or network (one live-RPC check is opt-in and skipped) |
+| `cd stewards && npm ci && npm test` | **734 passed** in 73 files, with no `.env`, keys or network (one live-RPC check is opt-in and skipped) |
 | Open [app.usestead.xyz/?demo=#/live](https://app.usestead.xyz/?demo=#/live) and press **One steward** | an auction opens on a verified HF 1.14, stewards bid, the winner tops up, the claim is bought back; every step links its transaction (about 5 min, testnet) |
+| The same on Base Sepolia or Arbitrum Sepolia: [?demo=base-sepolia](https://app.usestead.xyz/?demo=base-sepolia#/live), [?demo=arbitrum-sepolia](https://app.usestead.xyz/?demo=arbitrum-sepolia#/live) | the multichain contract's WETH/USDC markets; collateral goes in as ETH through Aave's gateway (about 5 min) |
 | `curl -s https://rpc.testnet.fastnear.com -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"query","params":{"request_type":"call_function","finality":"final","account_id":"steadfi.testnet","method_name":"get_rescues","args_base64":"eyJmcm9tIjowLCJsaW1pdCI6NTB9"}}'` | JSON of every rescue on the main testnet contract (the result bytes are JSON) |
-| The latest mainnet run | [Base mainnet](#base-mainnet-real-funds-2026-11-28) under Recorded runs: rescue 89, three stewards sharing the top-up (one buying its share through NEAR Intents), every NEAR and Base transaction linked and re-checked on chain. Replay it: [app.usestead.xyz/?replay=mainnet-89#/live](https://app.usestead.xyz/?replay=mainnet-89#/live) |
+| The latest mainnet run | [Arbitrum mainnet](#arbitrum-mainnet-real-funds-2026-12-01) under Recorded runs: rescue 90, three stewards each moving their own funds from Base to Arbitrum through NEAR Intents before topping up. Replay it: [app.usestead.xyz/?replay=mainnet-90#/live](https://app.usestead.xyz/?replay=mainnet-90#/live) |
+| The Base mainnet run | [Base mainnet](#base-mainnet-real-funds-2026-11-28): rescue 89, three stewards sharing the top-up (one buying its share through NEAR Intents), every NEAR and Base transaction linked and re-checked on chain. Replay it: [app.usestead.xyz/?replay=mainnet-89#/live](https://app.usestead.xyz/?replay=mainnet-89#/live) |
 | The Ethereum mainnet runs | [Ethereum mainnet](#ethereum-mainnet-real-funds-2026-11-14-to-2026-11-17): rescues 78 and 80 to 83 |
 
 The hosted demo ([app.usestead.xyz](https://app.usestead.xyz), its bots and feeds) stays up.
 
 **Invariant:** a borrower is never worse off than they would have been after an Aave liquidation.
 
-- The contract holds the position: every EVM transaction (Ethereum, Base) is built on NEAR and signed
+- The contract holds the position: every EVM transaction (Ethereum, Base, Arbitrum) is built on NEAR and signed
   by NEAR's MPC network (`v1.signer` on mainnet, `v1.signer-prod.testnet` on testnet), from a fixed
   allow-list of calls.
 - **Home addresses:** every NEAR account gets one EVM address, derived by NEAR's MPC network and the
   same on every chain. Only that account can sign for it. The borrower is paid and repays from its home,
   and each steward tops up and is paid from its own, so neither needs an EVM wallet or an EVM private key.
 - Decisions rest on **verified reads**: an OutLayer program (TEE) proves the position's Aave state from
-  the chain's storage proofs (Ethereum or Base), with at least three RPCs, and a majority of those that
+  the chain's storage proofs (Ethereum, Base or Arbitrum), with at least three RPCs, and a majority of those that
   answer, agreeing on the block.
 - The winner gets a **claim NFT** owed in the units it supplied (WETH, LINK, WBTC), not USD, plus a
   fixed-unit premium, so a rescue costs the borrower only its premium. The borrower buys it back
@@ -41,8 +43,15 @@ The hosted demo ([app.usestead.xyz](https://app.usestead.xyz), its bots and feed
 while the claim is open (the contract refuses on chain), then buy back or let it settle. Test funds are
 sponsored. Mainnet is not open to the public: the contract has not been audited.
 
+The page picks the testnet. **Sepolia** (LINK/DAI, the steps above) is the default. **Base Sepolia** and
+**Arbitrum Sepolia** (WETH/USDC, [?chain=base-sepolia](https://app.usestead.xyz/?chain=base-sepolia#/try))
+need only a NEAR wallet: sign one message and Stead sends 0.025 test ETH to your account's home address
+on that chain (once a day per account; the signature and the key are checked, the address is derived by
+NEAR's MPC contract, never typed), then open, borrow to 1.14, watch the rescue and buy back on Borrow from
+NEAR. No test-token faucet is needed: the collateral is ETH.
+
 **Borrow from NEAR** ([app.usestead.xyz/#/borrow](https://app.usestead.xyz/#/borrow)): pick the chain
-(Ethereum or Base on mainnet, Base Sepolia on testnet), fund the position from any chain through NEAR
+(Ethereum, Base or Arbitrum on mainnet; Base Sepolia, Arbitrum Sepolia or Sepolia on testnet), fund the position from any chain through NEAR
 Intents, then supply, borrow, repay, buy back and close, each step approved in the NEAR wallet. On mainnet
 only allow-listed borrowers can open a position.
 
@@ -81,24 +90,28 @@ its DeleteKey transaction will be linked under [Recorded runs](#recorded-runs) w
 ### What else is on the site
 
 - **[app.usestead.xyz](https://app.usestead.xyz)**: the live board. **LIVE** follows any open rescue on
-  the testnet contracts, 6 s behind the chain. **DEMO** starts a real rescue from the page: a demo
-  borrower borrows below 1.15 on Aave Sepolia, the keeper's proven reading opens the auction, and the
-  stewards bid, top up and are paid back. Pick **one steward** (about 5 minutes) or a **pooled rescue**,
-  a top-up larger than any one steward's capacity, shared from the lowest premium up (about 9 minutes).
-  **REPLAY** plays recorded rescues, testnet and mainnet, grouped by chain
+  the testnet contracts, 6 s behind the chain. **DEMO** starts a real rescue from the page, on the
+  testnet you pick (Sepolia, Base Sepolia or Arbitrum Sepolia): a demo borrower borrows below 1.15 on
+  Aave, the keeper's proven reading opens the auction, and the stewards bid, top up and are paid back.
+  Pick **one steward** (about 5 minutes) or a **pooled rescue**, a top-up larger than any one steward's
+  capacity, shared from the lowest premium up (about 6 to 9 minutes).
+  **REPLAY** plays every recorded rescue, testnet and mainnet: WATCH opens a list with presets (biggest,
+  latest, pooled, settled, on Arbitrum), the chains with their counts, and each rescue's winners, top-up
+  in dollars and premiums. It opens on the largest real-funds rescue
   (for example [rescue 89 on Base](https://app.usestead.xyz/?replay=mainnet-89#/live)).
 - **Borrow from NEAR**: a position on the chain you pick, run from a NEAR wallet (above).
 - **Rescues, Positions, Claims, Stewards, Proofs**: every record read from the contracts, every step
   linked to its transaction, each carrying its chain.
-- **On mainnet**: the real rescues on `app.usestead.near` on Ethereum and Base, read from the contract
-  with their full flow, and real Aave V3 liquidations on Ethereum and Base in the last 24 hours, each
+- **On mainnet**: the real rescues on `app.usestead.near` on Ethereum, Base and Arbitrum, read from the
+  contract with their full flow, and real Aave V3 liquidations on each of those chains in the last 24 hours, each
   beside what a Stead rescue would have cost the same borrower.
 - The read-only feeds behind the site: `https://live.usestead.xyz/live.json` (open rescues),
-  `/records.json` (the list pages), `/mainnet.json` and `/mainnet-base.json` (the mainnet panel),
-  `/rescue/<contract>/<id>.json` (a rescue's recording), `/demo/status`.
+  `/records.json` (the list pages), `/mainnet.json`, `/mainnet-base.json` and `/mainnet-arbitrum.json`
+  (the mainnet panel), `/recordings.json` (every recorded rescue, one line each), `/rescue/<contract>/<id>.json`
+  (a rescue's recording), `/demo/status` (Sepolia) and `/demo/base-sepolia/status`, `/demo/arbitrum-sepolia/status`.
 
-Demo runs are limited to one of each kind at a time, two minutes apart, one per visitor every ten
-minutes, and paced so the test funds last through judging.
+Demo runs are limited to one of each kind at a time per chain, two minutes apart, one per visitor every ten
+minutes, and paced so the test funds last (at most 30 a day on Base Sepolia and on Arbitrum Sepolia).
 
 ## How to test
 
@@ -138,7 +151,7 @@ switched off). Anything that needs an RPC, OutLayer or keys is opt-in and skips 
 |---|---|
 | `cd contract && cargo test -p stead-core` | **164 passed**, 0 failed: rules 68, settlement and liquidation watch 24, multichain 19 (the ETH gateway's signing rules, per-market settings, home addresses, the migration), leftover-gas sweep 11, settlement gas and batched payouts 11, owner limits 10, stewards 10, OutLayer request and output parsing 4 (one a real Ethereum mainnet proof), invariant sweeps 3, recipients 2 (random walks: the position only ever pays the borrower or a registered steward), migration dry-runs 2 (they print `skipped` unless `STEAD_STATE_FILE` points at a downloaded contract state) |
 | `cd verifier && cargo test` | **47 passed, 7 ignored**: the proof program against recorded Sepolia, Base Sepolia, Ethereum mainnet, Base mainnet, Arbitrum and Arbitrum Sepolia RPC answers (`tests/fixtures/`), including the market's own reserve prices and a Base reading equal to Aave's `getUserAccountData` to the wei; the 7 ignored are the live recorders, opt-in: `cargo test -- --ignored` |
-| `cd stewards && npm ci && npm test` | **631 passed** in 63 files, with no `.env`, keys or network (one live-RPC check is opt-in and skipped): one keeper and one process per steward serving every market on its own chain, transaction lists from FastNEAR, stewards signing through NEAR MPC from their home addresses, Base and Base Sepolia, strategies, hedging, polling, settlement repay, bidding within the wallet's balance, gas headroom on Ethereum writes, NEAR Intents quotes, AI tuning and its guard, the replay model, the run evidence trail and its on-chain checker, the read-only mainnet feed, the rescue event log rebuilt from the chains, the live feed, the live board, the demo runner's rules, the list pages, the rescue page and its cost chart, the homepage totals, the sponsored faucet's limits, the mainnet position dashboard's rules (what each action may sign, payouts, the pause before a NEAR signature, the positions list), the mainnet rescues read from the contract, the undercut rule |
+| `cd stewards && npm ci && npm test` | **734 passed** in 73 files, with no `.env`, keys or network (one live-RPC check is opt-in and skipped): one keeper and one process per steward serving every market on its own chain, transaction lists from FastNEAR, stewards signing through NEAR MPC from their home addresses, Base and Base Sepolia, strategies, hedging, polling, settlement repay, bidding within the wallet's balance, gas headroom on Ethereum writes, NEAR Intents quotes, AI tuning and its guard, the replay model, the run evidence trail and its on-chain checker, the read-only mainnet feed, the rescue event log rebuilt from the chains, the live feed, the live board, the demo runner's rules, the list pages, the rescue page and its cost chart, the homepage totals, the sponsored faucet's limits, the demo on Base and Arbitrum Sepolia (token sources, gas within the market's caps, routing per chain, the signed test-ETH requests and their limits), the replay picker, the mainnet position dashboard's rules (what each action may sign, payouts, the pause before a NEAR signature, the positions list), the mainnet rescues read from the contract, the undercut rule |
 | `cd contract && cargo near build non-reproducible-wasm --no-abi` | `target/near/stead.wasm` (686,419 bytes); SHA-256 `a465cd2ba695ccfa37968dcc21679e16459e8f0fb808fec660de34cc2e6ab1f6`, the code deployed on `multi.steadfi.testnet` (`view_account` shows its code hash in base58: `C4jtyeQbSPsV1k17vJnbeteVhgPp941AnMaLkrpstpAR`); `app.usestead.near` runs the build one line earlier (`da385e4a…`, code hash `FgqjNXzy…`) |
 
 Run from the workspace root, `cargo test` would also try to build the NEAR contract crate for the host,
@@ -289,6 +302,48 @@ chains: the rescue's own recording, the accounts' NEAR transactions and the posi
 logs. The harness checks each transaction's sender, target or method and outcome
 against the trail, re-reads the contract's positions, rescues and claims, and writes
 `evidence/live-checked.json` for the front end.
+
+### Arbitrum mainnet, real funds (2026-12-01)
+
+Contract [`app.usestead.near`](https://nearblocks.io/address/app.usestead.near), market 2 (added for this
+run): Aave V3 on Arbitrum One, WETH collateral, USDC debt, verified reads by the same proof program as
+Ethereum and Base (its health factor checked equal to Aave's, to the wei, on all three chains before the
+market was added). Position 6's address
+[`0xd0ce…6ae5`](https://arbiscan.io/address/0xd0ce33fc839b046fc812ac53c078c36c5df36ae5) is derived by NEAR's
+MPC network. The borrower's and the stewards' funds started on Base: each moved what it needed to Arbitrum
+through NEAR Intents, from its own home address. The buy-back window was 3 minutes for this run (a demo
+setting; only the allow-listed borrower can open a position on mainnet). Its transactions are linked below
+and were checked on chain when the run ended; its trail joins the evidence harness's files next.
+
+**Rescue 90.** A verified HF of 1.1413 opened the auction
+([`HrMpFCzM…`](https://nearblocks.io/txns/HrMpFCzMykefN7KynWuwnsygaqzqu9QS2vJnTwfvnUFW)). deep bid 150 bps
+([`83HuePP1…`](https://nearblocks.io/txns/83HuePP1j18mpnh4XHSeoB2yTbHSKL8yS18MuQDSXnW6)), swift 400 then 280,
+patient 265, each for the 0.006 WETH its treasury could bring in time. The close
+([`GBHpwCZB…`](https://nearblocks.io/txns/GBHpwCZBEXQyr2KZdAMsyVUiojEokP5sKj1ArPpch6cu)) gave all three a share.
+Each steward then moved ETH from Base to its Arbitrum home through NEAR Intents and supplied it through
+Aave's gateway on behalf of the position:
+
+| Steward | Base → Arbitrum (Intents) | Top-up on Arbitrum |
+|---|---|---|
+| deep | 0.0055635 ETH in ([`0xadaa6b16…`](https://basescan.org/tx/0xadaa6b1666c5052641cdb3b480f95c6f2770893797a4c099b93660567843b2e4)), 0.0055 out ([`0xd4adfb93…`](https://arbiscan.io/tx/0xd4adfb93acb04a6c27fc3ecd9c00de07aa0fffdda102cdf31ae10be22492d80c)) | 0.006 ([`0xdbd4d052…`](https://arbiscan.io/tx/0xdbd4d052e7a54aebb3bec58a621bcce2bdcb09f8f6204adf2da893d576cc6ed2)) |
+| patient | 0.0058668 in ([`0xe7ee74da…`](https://basescan.org/tx/0xe7ee74dae5f5ec7bda37866d780c27f7be3e5625f558082a5393041134525b5a)), 0.0058 out ([`0x1088ff94…`](https://arbiscan.io/tx/0x1088ff94ab34e6ff277a8361babb20bded7c37401b148859b31d30d05e5e26cc)) | 0.006 ([`0x36af92c9…`](https://arbiscan.io/tx/0x36af92c9fbae4633587cf2d34e37f016813acbb4dcc9ddde6afd9b71a28b2216)) |
+| swift | 0.0036810 in ([`0x52a375eb…`](https://basescan.org/tx/0x52a375eb278b47ee8bf284f2b0c16fbb5b7ef1ce623316dc9c4d8181f7a6a6df)), 0.0036386 out ([`0x6e3f2d5d…`](https://arbiscan.io/tx/0x6e3f2d5d2ec321c204151aff4acec41b44822c4b2b4c7fd1f3b5a38b53c04437)) | 0.0038386 ([`0xaaced5fd…`](https://arbiscan.io/tx/0xaaced5fd62fef345aa752782adb3000fb555d2b1bba6aea39b580c5dc3ad461d)) |
+
+The top-ups landed 76 to 85 s after the close, inside the 180 s deadline. A verified HF of 1.5005 minted the
+three claims ([`G5RQ5GWJ…`](https://nearblocks.io/txns/G5RQ5GWJQgUYfyFgWFMHFv5AdStWWNRUpAbdBnQetWvQ)). The
+borrower paid 0.016195 WETH into the position
+([`0x764dd61c…`](https://arbiscan.io/tx/0x764dd61ca4222d26ab16da47fc7c6b4891dd75d77416970f50bdad514a1b952a)); a
+verified balance committed the buy-back
+([`DEqs9Nk9…`](https://nearblocks.io/txns/DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv)) and the contract paid each
+claim owner exactly what it was owed: deep 0.00609, patient 0.006159, swift 0.003946048654430873 WETH
+([`GTXfrdax…`](https://nearblocks.io/txns/GTXfrdaxUAZMugm8jpZ6chFMQqP8GgdHRVxJvsyskWgs),
+[`AZaHnXp3…`](https://nearblocks.io/txns/AZaHnXp3EtcdiKetLG12SC9ZJyhaYy8Jkt8KWJcFdnKD),
+[`AEuVQNxz…`](https://nearblocks.io/txns/AEuVQNxz2kDbb7pHd4tvHPRGxwVQdZbegZjKrxQXM58o)). The borrower then
+repaid, withdrew and swept the position empty.
+
+**What it cost.** The premium was 0.000356 WETH (about $0.60), against about $1.58 for an Aave liquidation of
+the same position (50 % of the ~$63 debt × the 5 % bonus). Each steward came out ahead after its Intents move
+(about 115 bps of what it moved): deep +0.000027, patient +0.000092, swift +0.000065 ETH before gas.
 
 ### Base mainnet, real funds (2026-11-28)
 
@@ -505,8 +560,8 @@ share, bid timing). It's off unless an API key is set. Any OpenAI-compatible cha
 
 ## Honest limits
 
-- **Gas spikes on mainnet.** The mainnet markets (Ethereum and Base) cap the fee of every
-  contract-signed transaction at 1 gwei, so a position can never spend much on gas, and a market's caps can't be raised after it is
+- **Gas spikes on mainnet.** The mainnet markets cap the fee of every contract-signed transaction
+  (Ethereum and Base at 1 gwei, Arbitrum at 0.5 gwei), so a position can never spend much on gas, and a market's caps can't be raised after it is
   added. While Ethereum's base fee is above the cap, the position's transactions (repays, payouts,
   settlement legs) wait, and the keeper broadcasts them again until the fee falls back under it. A
   production market would set the cap with that trade-off in mind.
@@ -549,9 +604,10 @@ share, bid timing). It's off unless an API key is set. Any OpenAI-compatible cha
   When a steward lacks the asset, it asks the real 1Click API for a **dry** quote (nothing deposited)
   for the same asset on Ethereum mainnet, paid in USDC on NEAR, and logs it (e.g. 31.58 LINK for 344.49
   USDC, about 134 bps all-in, ~19 s). A faucet mint then delivers the test tokens, and the log says so.
-  On Ethereum and Base mainnet the delivery is real: USDC on NEAR is swapped through 1Click and
-  delivered as ETH (to the steward's home on Base), capped per swap, with the steward's own capital as
-  the fallback if it arrives late. In rescue 89 the delivery took 28 s.
+  On mainnet the delivery is real: USDC on NEAR is swapped through 1Click and delivered as ETH (to the
+  steward's home on the market's chain), capped per swap, with the steward's own capital as the fallback
+  if it arrives late. In rescue 89 the delivery took 28 s; in rescue 90 each steward moved its own ETH from
+  Base to Arbitrum (33 to 39 s), capped at $25 a move and $100 a day.
 - **Sepolia prices are fixed.** Its Aave oracle is admin-only, so on Sepolia a borrow moves the health
   factor; price falls are staged on the fork.
 - **Bids are public.** NEAR contract state and transaction arguments are public, so every steward can
@@ -612,7 +668,7 @@ Planned, not built.
   transaction: a flash loan repays the old loan, the collateral moves into a new protected position, and
   the debt is re-borrowed there.
 - **Opening mainnet.** The mainnet contract starts closed on purpose: a $150 size cap and an allow-list
-  with only our borrower, for the recorded runs (seven completed rescues on Ethereum and Base). Both are owner settings, bounded in the code. After
+  with only our borrower, for the recorded runs (eight completed rescues on Ethereum, Base and Arbitrum). Both are owner settings, bounded in the code. After
   the runs: a modest cap with the allow-list off, so anyone can protect a position; then higher caps as
   independent stewards bring capital (registration is open; the five running today are example
   strategies) and after a contract audit.
@@ -643,7 +699,7 @@ Samuel Chuku, who built Stead, is also a contributor to **ProofStream on NEAR**,
 | `stewards/` | Keeper and steward bots (TypeScript); `deploy/` holds the container and systemd setup |
 | `fork/` | Local Sepolia fork with a settable price feed (anvil, chain id 31337); `addresses-*.sh`: the Aave address books for Sepolia, Ethereum, Base and Base Sepolia, each address checked on chain |
 | `evidence/` | Replays on real 2026 prices, stress-test output, recorded runs re-read on chain (`stewards/scripts/evidence.ts`) |
-| `web/` | Front end (TypeScript, Vite): the live board (LIVE, DEMO, REPLAY), the list pages, how it works, the mainnet panel (Ethereum and Base), Borrow from NEAR (pick the chain), and the position dashboards for testnet and mainnet (NEAR wallets through NEAR Connector, an optional Ethereum wallet) |
+| `web/` | Front end (TypeScript, Vite): the live board (LIVE, DEMO, REPLAY), the list pages, how it works, the mainnet panel (Ethereum, Base and Arbitrum), Borrow from NEAR (pick the chain), and the position dashboards for testnet and mainnet (NEAR wallets through NEAR Connector, an optional Ethereum wallet) |
 
 ## Built with
 
