@@ -14,7 +14,14 @@ const RESERVE = parseAbi(["function getReserveData(address) view returns ((uint2
  *  (publicnode: 50,000 with addresses), so the query names the tokens a position can hold. */
 const CHUNK = 10_000n;
 /** Aave's Pool per chain, for the aToken and debt-token addresses of each known token. */
-const POOLS: Record<number, Address> = { 8453: "0xA238Dd80C259a72e81d7e4664a9801593F98d1c5" };
+// each chain's Aave Pool (as the contract's market records it): its aTokens are where a top-up shows up
+// (a gateway supply mints aWETH to the position; no WETH moves to it)
+export const POOLS: Record<number, Address> = {
+  8453: "0xA238Dd80C259a72e81d7e4664a9801593F98d1c5",
+  84532: "0x8bab6d1b75f19e9ed9fce8b9bd338844ff79ae27",
+  42161: "0x794a61358d6845594f94dc1db02a252b5b4814ad",
+  421614: "0xbfc91d59fdaa134a4ed45f7b584caf96d7792eff",
+};
 /** RPCs that serve log queries on free plans, tried before the chain's general list. */
 const LOG_RPCS: Record<number, string[]> = { 8453: ["https://base-rpc.publicnode.com"] };
 

@@ -194,3 +194,14 @@ p, .st-prose { font-variant-numeric: normal; }
 [data-theme="dark"] { color-scheme: dark; }
 select option, select optgroup { background: var(--st-panel); color: var(--st-ink); }
 select optgroup { font-weight: 700; }
+
+/* The chain cluster: where live rescues run, as icon tiles (filled = real funds, outlined = testnet) */
+.st-cluster { display: flex; flex-wrap: wrap; gap: 10px 24px; }
+.st-cluster-group { display: flex; flex-direction: column; gap: 6px; }
+.st-cluster-tiles { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.st-cluster-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 68px; }
+.st-cluster-icon { display: grid; place-items: center; width: 44px; height: 44px; border: var(--st-border); border-color: var(--c, var(--st-ink)); background: var(--c, var(--st-panel)); color: #fff; border-radius: 0; }
+.st-cluster-tile.st-chain--arbitrum .st-cluster-icon { border-color: var(--st-chain-arbitrum-edge); }
+.st-cluster-tile.is-test .st-cluster-icon { background: transparent; color: var(--c); }
+.st-cluster-tile.st-chain--arbitrum.is-test .st-cluster-icon { color: var(--st-chain-arbitrum-edge); }
+.st-cluster-name { font: 600 10px/1.2 var(--st-font-head); letter-spacing: .05em; text-transform: uppercase; text-align: center; color: var(--st-ink); }

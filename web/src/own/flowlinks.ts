@@ -75,6 +75,7 @@ export function replayLink(contract: string, id: number, rec: Recording | null):
 
 /** The recordings the site ships: which contract and rescue each one is. */
 export const RECORDINGS: { contract: string; rescueId: number; file: string }[] = [
+  { contract: "app.usestead.near", rescueId: 90, file: "mainnet-rescue-90.json" },
   { contract: "app.usestead.near", rescueId: 89, file: "mainnet-rescue-89.json" },
   { contract: "app.usestead.near", rescueId: 84, file: "mainnet-rescue-84.json" },
   { contract: "app.usestead.near", rescueId: 82, file: "mainnet-rescue-82.json" },

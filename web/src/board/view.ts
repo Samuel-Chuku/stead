@@ -8,6 +8,8 @@ import { crown } from "../crown";
 import { powerOn } from "../ambience/stead-ambience.js";
 import { clockDigits, evmName, isMainnetChain, replayGroups } from "./controls";
 import { chainChip, chainHeading } from "../chainchip";
+import { mountPicker, pickerButton } from "./picker";
+import type { RecordingSummary } from "../../../stewards/src/recsummary";
 
 /** The recordings as one compact native menu, real funds first (keyboard and screen readers for free). */
 function watchMenu(list: ReplayChoice[], current: string | undefined, mode: BoardMode) {
@@ -17,7 +19,7 @@ function watchMenu(list: ReplayChoice[], current: string | undefined, mode: Boar
   return `<label class="st-select st-watch"><span class="st-select-label">${mode === "replay" ? "WATCH" : "RESCUE"}</span><select data-pick-menu aria-label="${mode === "replay" ? "Recorded rescue to watch" : "Open rescue to follow"}">${body}</select></label>`;
 }
 
-export type ReplayChoice = { id: string; label: string; net?: "mainnet" | "testnet"; chain?: string };
+export type ReplayChoice = { id: string; label: string; net?: "mainnet" | "testnet"; chain?: string } & Partial<RecordingSummary>;
 
 const LAMPS: { id: LampId; cls: string }[] = [
   { id: "TRIGGER", cls: "exposure" },
@@ -64,7 +66,7 @@ export function mountBoard(root: HTMLElement, log: RescueLog, controls: BoardCon
       <div class="st-annunciator-right">
         <span class="st-chip-market-row">${log.evmChain === "fork" ? chainChip("fork") : chainChip(log.evmChain, { label: chainHeading(log.evmChain) })}<span class="st-chip-market">${esc(`${log.market.collateral}/${log.market.debt}`)}</span></span>
         ${modeSwitch(mode)}
-        ${controls.replays && controls.replays.length > 1 ? watchMenu(controls.replays, controls.current, mode) : ""}
+        ${controls.replays && controls.replays.length > 1 ? (mode === "replay" ? pickerButton(controls.replays, controls.current) : watchMenu(controls.replays, controls.current, mode)) : ""}
         ${mode === "replay" ? `<button type="button" class="st-push st-push--small st-cut" data-toggle><span class="st-lamp" aria-hidden="true"></span><span data-toggle-label>PLAY</span></button>` : ""}
       </div>
     </header>
@@ -175,6 +177,7 @@ export function mountBoard(root: HTMLElement, log: RescueLog, controls: BoardCon
   requestAnimationFrame(() => powerOn(root));
   root.querySelector("[data-toggle]")?.addEventListener("click", controls.onToggle);
   bindModeSwitch(root, mode, controls.onMode);
+  if (mode === "replay" && controls.replays) mountPicker(root, controls.replays, controls.current, controls.onPick);
   root.querySelector<HTMLSelectElement>("[data-pick-menu]")?.addEventListener("change", (e) => {
     const id = (e.target as HTMLSelectElement).value;
     if (id !== controls.current) controls.onPick?.(id);

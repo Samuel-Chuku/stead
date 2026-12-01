@@ -116,7 +116,8 @@ export function buildRecords(all: RawContract[], now = new Date()): Records {
         hfAtMs: h ? nsToMs(h.at_ns) : null,
         collateralUsd: coll,
         debtUsd: h ? usd(h.debt_base) : null,
-        status: inRescue ? "in rescue" : !h ? "no reading" : coll === 0 ? "empty" : hf !== null && hf < TRIGGER ? "below trigger" : "protected",
+        // under a cent of collateral and no debt is what an unwound position leaves (aToken dust): empty
+        status: inRescue ? "in rescue" : !h ? "no reading" : coll === 0 || (coll !== null && coll < 0.01 && usd(h.debt_base) === 0) ? "empty" : hf !== null && hf < TRIGGER ? "below trigger" : "protected",
         openRescues: [...(p.active_auction !== null ? [p.active_auction] : []), ...p.open_rescues],
       });
     }

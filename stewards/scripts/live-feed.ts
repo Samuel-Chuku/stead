@@ -19,6 +19,7 @@ import { buildLog, type ChainLog, type ClaimRecord, type EvmTransfer, type Rescu
 import { buildRecords, ContractCache, linkRecords, type Records } from "../src/records.js";
 import { ActivityWatch, PAGE, type TxItem } from "../src/activity.js";
 import { recordRescue, walletsOf, windowEnd } from "../src/recorder.js";
+import { summarizeRecording } from "../src/recsummary.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BLOCKSCOUT_BY_CHAIN, BLOCKSCOUT_ETHEREUM, contractTxs, recentTxs, evmTransfers, NEARDATA, reader, scrub, sleep, tokenSymbol, txLogs, type Reader } from "../src/chainread.js";
@@ -736,7 +737,9 @@ if (port) {
     if (path === "/recordings.json") {
       const list = [...archived()].map(([k, v]: [string, any]) => {
         const [contract, id] = k.split("#");
-        return { contract, rescueId: Number(id), outcome: v.outcome ?? "", openedAtMs: v.openedAtMs ?? 0, winners: new Set((v.events ?? []).filter((e: any) => e.kind === "TOPUP_SENT").map((e: any) => e.steward)).size, events: v.events?.length ?? 0, chain: v.evmChain ?? "" };
+        // the picker's line (winners, top-up in $, premiums); `winners` kept for older pages
+        const s = summarizeRecording(v);
+        return { contract, rescueId: Number(id), ...s, winners: s.stewards.length, events: v.events?.length ?? 0 };
       });
       return void res.writeHead(200, { ...headers, "cache-control": "public, max-age=20" }).end(JSON.stringify({ version: 1, recordings: list.sort((a, b) => b.openedAtMs - a.openedAtMs) }));
     }

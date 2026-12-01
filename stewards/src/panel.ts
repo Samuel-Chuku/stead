@@ -1,4 +1,4 @@
-// READ-ONLY feed for the front end's mainnet panel: real Aave V3 positions on a mainnet market (Ethereum, Base)
+// READ-ONLY feed for the front end's mainnet panel: real Aave V3 positions on a mainnet market (Ethereum, Base, Arbitrum)
 // near Stead's trigger, positions that crossed it, and real Aave liquidations beside what a Stead
 // rescue would have charged. Public reads only (logs and view calls): no account, no key, no
 // transaction. RPC URLs (which may carry a key) never appear in the output or the logs.
@@ -8,7 +8,7 @@
 // borrower, the near-trigger subset priced with the contract's formulas and the stewards' real
 // strategies (`mainnet.ts`), and the result as one JSON file.
 import { createPublicClient, fallback, http, parseAbi, parseAbiItem, hexToString, type Address, type PublicClient } from "viem";
-import { base, mainnet } from "viem/chains";
+import { arbitrum, base, mainnet } from "viem/chains";
 import { AAVE_POOL, STEAD, scan, reserveInfo, steadView, type MainnetPosition, type ReserveInfo } from "./mainnet.js";
 
 const MULTICALL3: Address = "0xcA11bde05977b3631167028862bE2a173976CA11";
@@ -26,11 +26,13 @@ const symbolBytesAbi = parseAbi(["function symbol() view returns (bytes32)"]);
 
 /** One Aave V3 market a feed covers: its Pool, how many blocks a log query may span, and how many
  *  blocks make the 7-day history a fresh feed starts with (Base makes a block every 0.2 s). */
-export interface PanelMarket { chain: "ethereum" | "base"; name: string; pool: Address; chunk: bigint; backfill: number }
+export interface PanelMarket { chain: "ethereum" | "base" | "arbitrum"; name: string; pool: Address; chunk: bigint; backfill: number }
 export const PANEL_MARKETS: Record<PanelMarket["chain"], PanelMarket> = {
   ethereum: { chain: "ethereum", name: "Ethereum", pool: AAVE_POOL, chunk: 2_000n, backfill: 50_400 },
   // Aave V3 Base (bgd-labs address book), the pool of the contract's Base market
   base: { chain: "base", name: "Base", pool: "0xA238Dd80C259a72e81d7e4664a9801593F98d1c5", chunk: 40_000n, backfill: 3_024_000 },
+  // Aave V3 Arbitrum, the pool of the contract's Arbitrum market (a block every 0.25 s: a week is ~2.42M)
+  arbitrum: { chain: "arbitrum", name: "Arbitrum", pool: "0x794a61358d6845594f94dc1db02a252b5b4814ad", chunk: 40_000n, backfill: 2_419_200 },
 };
 
 /** Positions shown and counted as "near the trigger". */
@@ -243,7 +245,7 @@ const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 /** A client that tries each URL in order. */
 export function panelClient(urls: string[], chain: PanelMarket["chain"] = "ethereum"): PublicClient {
-  return createPublicClient({ chain: chain === "base" ? base : mainnet, batch: { multicall: false }, transport: fallback(urls.map((u) => http(u, { retryCount: 1, timeout: 20_000 }))) }) as PublicClient;
+  return createPublicClient({ chain: chain === "base" ? base : chain === "arbitrum" ? arbitrum : mainnet, batch: { multicall: false }, transport: fallback(urls.map((u) => http(u, { retryCount: 1, timeout: 20_000 }))) }) as PublicClient;
 }
 
 async function symbols(rpc: PublicClient, assets: Address[]): Promise<Map<string, string>> {

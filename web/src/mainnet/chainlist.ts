@@ -1,5 +1,5 @@
 // "Real rescues on mainnet": every rescue Stead's contract on NEAR mainnet has run, on any of its
-// chains (Ethereum, Base), read straight from the contract (get_rescues, then get_claim for each
+// chains (Ethereum, Base, Arbitrum), read straight from the contract (get_rescues, then get_claim for each
 // winner's claim, get_position and get_market for the rescue's chain) and the blocks its proofs name,
 // read from that chain. A row opens the rescue's full flow, the same timeline as the position
 // dashboard's protections. The public NEAR RPCs are rate-limited: pages are read one after another,
@@ -147,7 +147,7 @@ async function readChains(signal: AbortSignal): Promise<boolean> {
   return got;
 }
 /** The times of the blocks the proofs name (a proven top-up, a proven buy-back payment), each read
- *  from its rescue's own chain. Ethereum and Base block numbers are millions apart, so one cache serves both. */
+ *  from its rescue's own chain. Ethereum, Base and Arbitrum block numbers are far apart, so one cache serves all three. */
 async function readBlocks(signal: AbortSignal): Promise<boolean> {
   let got = false;
   for (const s of held.values()) {

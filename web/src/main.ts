@@ -5,7 +5,7 @@ import { startAgoTicker } from "./time";
 import { mountReplay } from "./board/player";
 import { mountLive } from "./board/live";
 import type { BoardMode } from "./board/view";
-import type { Recording } from "./board/controls";
+import { biggestRescue, type Recording } from "./board/controls";
 import { mountProofs, mountRescue } from "./rescue/page";
 import { chooseNet, listNet, MAINNET_NOTE, readStoredNet } from "./lists/mainnet";
 import { netSwitch } from "./lists/pages";
@@ -22,6 +22,7 @@ const liveFeedUrl = () => (import.meta as any).env?.VITE_LIVE_FEED ?? (/^(localh
 const REPLAY_URL = "/replays/sepolia-demo-rescue-8.json";
 /** Recorded rescues the live board can replay (?replay=<id>). */
 const REPLAYS: Recording[] = [
+  { id: "mainnet-90", label: "Rescue 90 · pooled, bought back", url: "/replays/mainnet-rescue-90.json", net: "mainnet", chain: "arbitrum" },
   { id: "mainnet-89", label: "Rescue 89 · pooled, bought back", url: "/replays/mainnet-rescue-89.json", net: "mainnet", chain: "base" },
   { id: "mainnet-84", label: "Rescue 84 · pooled, bought back", url: "/replays/mainnet-rescue-84.json", net: "mainnet", chain: "base" },
   { id: "mainnet-82", label: "Rescue 82 · pooled, settled", url: "/replays/mainnet-rescue-82.json", net: "mainnet" },
@@ -34,7 +35,11 @@ const REPLAYS: Recording[] = [
 ];
 /** The Sepolia demo contract's recordings (its rescue pages, lists and proofs). */
 const TESTNET_REPLAYS = REPLAYS.filter((x) => x.net === "testnet");
-const DEFAULT_REPLAY = "8";
+/** Before any size is known: the largest real-funds rescue when this was written. */
+const DEFAULT_REPLAY = "mainnet-89";
+/** The replay picker's list: the shipped and mainnet recordings above, plus every testnet rescue the
+ *  feed has recorded (Sepolia, Base Sepolia, Arbitrum Sepolia). The Proofs page keeps REPLAYS. */
+const PICKS: Recording[] = [];
 let replayNote = ""; // shown once on the replay that opened because nothing was live
 const MAINNET_CONTRACT = "app.usestead.near";
 /** Any recorded rescue by id, read from the live feed (recorded there a few minutes after it ends):
@@ -45,31 +50,60 @@ function feedReplay(r: string | null): Recording | null {
   m = r ? /^(sepolia-demo|steadfi|multi):(\d+)$/.exec(r) : null;
   if (m) {
     const contract = m[1] === "steadfi" ? "steadfi.testnet" : `${m[1]}.steadfi.testnet`;
-    return { id: r!, label: `Rescue ${m[2]}${m[1] === "sepolia-demo" ? "" : ` · ${contract}`}`, url: `${liveFeedUrl()}/rescue/${contract}/${m[2]}.json`, net: "testnet", chain: m[1] === "multi" ? "base-sepolia" : "sepolia" };
+    return { id: r!, label: `Rescue ${m[2]}${m[1] === "sepolia-demo" ? "" : ` · ${contract}`}`, url: `${liveFeedUrl()}/rescue/${contract}/${m[2]}.json`, net: "testnet", ...(m[1] === "multi" ? {} : { chain: "sepolia" }) };
   }
   return null;
 }
+const picks = () => (PICKS.length ? PICKS : REPLAYS);
+/** ?replay=<id>, else the largest completed real-funds rescue (top-up in $ at its opening price). */
 const replayId = () => {
   const r = new URLSearchParams(location.search).get("replay");
-  if (REPLAYS.some((x) => x.id === r)) return r!;
+  if (picks().some((x) => x.id === r)) return r!;
   const d = feedReplay(r);
-  if (d) REPLAYS.push(d);
-  return d ? d.id : DEFAULT_REPLAY;
+  if (d) {
+    REPLAYS.push(d);
+    if (PICKS.length) PICKS.push(d);
+  }
+  return d ? d.id : biggestRescue(picks(), DEFAULT_REPLAY);
 };
+const FEED_SHORT: Record<string, string> = { "sepolia-demo.steadfi.testnet": "sepolia-demo", "steadfi.testnet": "steadfi", "multi.steadfi.testnet": "multi" };
 // every mainnet rescue the feed has recorded joins the replay picker (newest first); the feed's copy
 // replaces a shipped file (it carries the settlement's steps too)
-const replaysReady = feedRecordings().then((list) => {
+// the shipped files' one-line summaries (sizes, winners) for the picker
+const shippedIndex: Promise<Record<string, Partial<Recording>>> = fetch("/replays/index.json", { signal: AbortSignal.timeout(8000) })
+  .then((r) => (r.ok ? r.json() : { replays: {} }))
+  .then((j) => j.replays ?? {}, () => ({}));
+const replaysReady = Promise.all([feedRecordings(), shippedIndex]).then(([list, shipped]) => {
+  for (const r of REPLAYS) Object.assign(r, shipped[r.url.split("/").pop()!] ?? {});
+  const summary = (x: (typeof list)[number]) => {
+    const { contract: _c, rescueId: _r, winners: _w, events: _e, ...rest } = x as typeof x & Record<string, unknown>;
+    return rest as Partial<Recording>;
+  };
   for (const x of list.filter((y) => y.contract === MAINNET_CONTRACT)) {
     const id = `mainnet-${x.rescueId}`;
-    const entry: Recording = { id, label: `Rescue ${x.rescueId} · ${x.winners > 1 ? "pooled, " : ""}${x.outcome}`, url: `${liveFeedUrl()}/rescue/${MAINNET_CONTRACT}/${x.rescueId}.json`, net: "mainnet", ...(x.chain ? { chain: x.chain } : {}) };
+    const entry: Recording = { id, label: `Rescue ${x.rescueId} · ${x.winners > 1 ? "pooled, " : ""}${x.outcome}`, url: `${liveFeedUrl()}/rescue/${MAINNET_CONTRACT}/${x.rescueId}.json`, net: "mainnet", ...summary(x), ...(x.chain ? { chain: x.chain } : {}) };
     const i = REPLAYS.findIndex((y) => y.id === id);
-    if (i >= 0) REPLAYS[i] = entry;
+    // the feed's copy carries the settlement's steps; a shipped summary fills what an older feed lacks
+    if (i >= 0) REPLAYS[i] = { ...REPLAYS[i], ...entry };
     else REPLAYS.push(entry);
   }
   const n = (x: Recording) => Number(x.id.replace("mainnet-", ""));
   const main = REPLAYS.filter((x) => x.net === "mainnet").sort((a, b) => n(b) - n(a));
   const rest = REPLAYS.filter((x) => x.net !== "mainnet");
   REPLAYS.splice(0, REPLAYS.length, ...main, ...rest);
+  // the picker: those, plus the feed's testnet rescues (a shipped Sepolia demo file keeps its id)
+  const all: Recording[] = [...REPLAYS];
+  for (const x of list) {
+    const short = FEED_SHORT[x.contract];
+    if (!short) continue;
+    const url = `${liveFeedUrl()}/rescue/${x.contract}/${x.rescueId}.json`;
+    const shippedId = short === "sepolia-demo" ? String(x.rescueId) : null;
+    const j = shippedId ? all.findIndex((y) => y.id === shippedId) : -1;
+    const entry: Recording = { id: shippedId ?? `${short}:${x.rescueId}`, label: `Rescue ${x.rescueId}`, url, net: "testnet", ...summary(x), chain: x.chain || "sepolia" };
+    if (j >= 0) all[j] = { ...all[j], ...entry, label: all[j].label };
+    else all.push(entry);
+  }
+  PICKS.splice(0, PICKS.length, ...all);
 });
 /** #/live opens on LIVE; ?replay=<id> (or the REPLAY switch) opens a recorded rescue; ?demo opens DEMO. */
 const boardMode = (): BoardMode => {
@@ -156,7 +190,7 @@ function navItems(active: Route): string {
 }
 
 /** The status card's network: the mainnet position page (?net=mainnet#/try) runs on Ethereum; every other page shows Sepolia. */
-// mainnet now spans Ethereum and Base, so the sidebar names the network, not one chain
+// mainnet now spans Ethereum, Base and Arbitrum, so the sidebar names the network, not one chain
 const isMainnetRoute = (r: Route) => r === "mainnet" || new URLSearchParams(location.search).get("net") === "mainnet";
 const networkName = (r: Route) => (isMainnetRoute(r) ? "Mainnet" : "Testnet");
 
@@ -275,8 +309,8 @@ function fill(r: Route) {
     void replaysReady.then(() => {
       if (gone) return;
       const cur = replayId();
-      void mountReplay(content, REPLAYS.find((x) => x.id === cur)!.url, {
-        replays: REPLAYS,
+      void mountReplay(content, picks().find((x) => x.id === cur)!.url, {
+        replays: PICKS.length ? PICKS : REPLAYS,
         current: cur,
         note,
         onMode: setBoardMode,

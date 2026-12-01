@@ -1,0 +1,631 @@
+{
+ "version": 1,
+ "title": "Rescue 90 · position 6",
+ "label": "Real funds, recorded on NEAR mainnet and Arbitrum One, 2026-12-01",
+ "contract": "app.usestead.near",
+ "nearNetwork": "mainnet",
+ "evmChain": "arbitrum",
+ "rescueId": 90,
+ "positionId": 6,
+ "borrower": "borrower.usestead.near",
+ "market": {
+  "id": 2,
+  "collateral": "WETH",
+  "debt": "USDC",
+  "collateralDecimals": 18,
+  "debtDecimals": 6,
+  "ltBps": 8400,
+  "liqBonusBps": 500
+ },
+ "openedAtMs": 1796104922489,
+ "atOpen": {
+  "collateral": "0.050400001143094323",
+  "collateralUsd": 85.46041407999999,
+  "debtUsd": 62.89750617674658,
+  "priceUsd": 1695.64309805
+ },
+ "params": {
+  "triggerHf": 1.15,
+  "targetHf": 1.5,
+  "auctionS": 120,
+  "topupS": 180,
+  "buybackS": 180
+ },
+ "outcome": "bought back",
+ "events": [
+  {
+   "t": 0,
+   "kind": "TRIGGER",
+   "position": 6,
+   "hf": 1.141329,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "HrMpFCzMykefN7KynWuwnsygaqzqu9QS2vJnTwfvnUFW",
+    "url": "https://nearblocks.io/txns/HrMpFCzMykefN7KynWuwnsygaqzqu9QS2vJnTwfvnUFW",
+    "block": 529065992,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 0,
+   "kind": "AUCTION_OPEN",
+   "position": 6,
+   "durationS": 120,
+   "topUp": {
+    "asset": "WETH",
+    "amount": "0.015838568729991122",
+    "usd": 26.85655975
+   },
+   "capBps": 585,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "HrMpFCzMykefN7KynWuwnsygaqzqu9QS2vJnTwfvnUFW",
+    "url": "https://nearblocks.io/txns/HrMpFCzMykefN7KynWuwnsygaqzqu9QS2vJnTwfvnUFW",
+    "block": 529065992,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 16.314,
+   "kind": "BIDDING",
+   "steward": "deep",
+   "derived": true
+  },
+  {
+   "t": 17.714,
+   "kind": "BID",
+   "steward": "deep",
+   "bps": 150,
+   "amount": "0.006",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "83HuePP1j18mpnh4XHSeoB2yTbHSKL8yS18MuQDSXnW6",
+    "url": "https://nearblocks.io/txns/83HuePP1j18mpnh4XHSeoB2yTbHSKL8yS18MuQDSXnW6"
+   }
+  },
+  {
+   "t": 21.215,
+   "kind": "BIDDING",
+   "steward": "swift",
+   "derived": true
+  },
+  {
+   "t": 22.615,
+   "kind": "BID",
+   "steward": "swift",
+   "bps": 400,
+   "amount": "0.006",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "4ab9h1JtB7P24fdfPtgH6DdeeUzPFrv6KL9QVvacfKm5",
+    "url": "https://nearblocks.io/txns/4ab9h1JtB7P24fdfPtgH6DdeeUzPFrv6KL9QVvacfKm5"
+   }
+  },
+  {
+   "t": 28.164,
+   "kind": "BIDDING",
+   "steward": "swift",
+   "derived": true
+  },
+  {
+   "t": 29.564,
+   "kind": "BID",
+   "steward": "swift",
+   "bps": 280,
+   "amount": "0.006",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "GDArL2BfSCqF9Mgse3ysNdSYxJUAZgUtdwLfqxSbAe7B",
+    "url": "https://nearblocks.io/txns/GDArL2BfSCqF9Mgse3ysNdSYxJUAZgUtdwLfqxSbAe7B"
+   }
+  },
+  {
+   "t": 30.699,
+   "kind": "READING",
+   "hf": 1.141328,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "2QmK8wqpzNzuoGkLLjEEWF1wWpq1CNUL2YGiwuZgyVPv",
+    "url": "https://nearblocks.io/txns/2QmK8wqpzNzuoGkLLjEEWF1wWpq1CNUL2YGiwuZgyVPv",
+    "block": 529066119,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 35.005,
+   "kind": "BIDDING",
+   "steward": "patient",
+   "derived": true
+  },
+  {
+   "t": 36.405,
+   "kind": "BID",
+   "steward": "patient",
+   "bps": 265,
+   "amount": "0.006",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "whGKKicEqfT7Ra2AfVDKeKCgzXi9Av76JXiibgMsRsb",
+    "url": "https://nearblocks.io/txns/whGKKicEqfT7Ra2AfVDKeKCgzXi9Av76JXiibgMsRsb"
+   }
+  },
+  {
+   "t": 62.714,
+   "kind": "READING",
+   "hf": 1.141328,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "BHXYoFG8N1SKdE2TNbio17WoZJkhCHm9vGEJShUUvhUC",
+    "url": "https://nearblocks.io/txns/BHXYoFG8N1SKdE2TNbio17WoZJkhCHm9vGEJShUUvhUC",
+    "block": 529066245,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 93.326,
+   "kind": "READING",
+   "hf": 1.141328,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "eMGTYe8in9aTFavNqE3wL3aCNw4V27baKYMnQMTyuQz",
+    "url": "https://nearblocks.io/txns/eMGTYe8in9aTFavNqE3wL3aCNw4V27baKYMnQMTyuQz",
+    "block": 529066368,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 122.32,
+   "kind": "AUCTION_CLOSE",
+   "winners": [
+    {
+     "steward": "deep",
+     "bps": 150,
+     "amount": "0.006"
+    },
+    {
+     "steward": "patient",
+     "bps": 265,
+     "amount": "0.006"
+    },
+    {
+     "steward": "swift",
+     "bps": 280,
+     "amount": "0.003838568729991122"
+    }
+   ],
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "GBHpwCZBEXQyr2KZdAMsyVUiojEokP5sKj1ArPpch6cu",
+    "url": "https://nearblocks.io/txns/GBHpwCZBEXQyr2KZdAMsyVUiojEokP5sKj1ArPpch6cu"
+   }
+  },
+  {
+   "t": 122.967,
+   "kind": "READING",
+   "hf": 1.141328,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "BiYR8H2fcBRFAmkRXUcrpF9r1WGaaGD9JKQaFFXworWG",
+    "url": "https://nearblocks.io/txns/BiYR8H2fcBRFAmkRXUcrpF9r1WGaaGD9JKQaFFXworWG",
+    "block": 529066490,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 157.951,
+   "kind": "READING",
+   "hf": 1.140176,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "87VudU4WYMCTfS1ByQ6gVrLN42n4J8WW8YevMb7DDQtt",
+    "url": "https://nearblocks.io/txns/87VudU4WYMCTfS1ByQ6gVrLN42n4J8WW8YevMb7DDQtt",
+    "block": 529066620,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 188.06,
+   "kind": "READING",
+   "hf": 1.140176,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "6TcRSprwZkKNgPbA6WjYn9wL5HDrKkRNW5kTKYD7VvxU",
+    "url": "https://nearblocks.io/txns/6TcRSprwZkKNgPbA6WjYn9wL5HDrKkRNW5kTKYD7VvxU",
+    "block": 529066745,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 197.51,
+   "kind": "TOPUP_SENT",
+   "steward": "swift",
+   "amount": "0.003838568729991122",
+   "asset": "WETH",
+   "evidence": {
+    "mark": "proven",
+    "chain": "arbitrum",
+    "tx": "0xaaced5fd62fef345aa752782adb3000fb555d2b1bba6aea39b580c5dc3ad461d",
+    "url": "https://arbiscan.io/tx/0xaaced5fd62fef345aa752782adb3000fb555d2b1bba6aea39b580c5dc3ad461d",
+    "block": 529066842
+   }
+  },
+  {
+   "t": 197.51,
+   "kind": "TOPUP_SENT",
+   "steward": "patient",
+   "amount": "0.006",
+   "asset": "WETH",
+   "evidence": {
+    "mark": "proven",
+    "chain": "arbitrum",
+    "tx": "0x36af92c9fbae4633587cf2d34e37f016813acbb4dcc9ddde6afd9b71a28b2216",
+    "url": "https://arbiscan.io/tx/0x36af92c9fbae4633587cf2d34e37f016813acbb4dcc9ddde6afd9b71a28b2216",
+    "block": 529066842
+   }
+  },
+  {
+   "t": 206.51,
+   "kind": "TOPUP_SENT",
+   "steward": "deep",
+   "amount": "0.006",
+   "asset": "WETH",
+   "evidence": {
+    "mark": "proven",
+    "chain": "arbitrum",
+    "tx": "0xdbd4d052e7a54aebb3bec58a621bcce2bdcb09f8f6204adf2da893d576cc6ed2",
+    "url": "https://arbiscan.io/tx/0xdbd4d052e7a54aebb3bec58a621bcce2bdcb09f8f6204adf2da893d576cc6ed2",
+    "block": 529066878
+   }
+  },
+  {
+   "t": 218.186,
+   "kind": "READING",
+   "hf": 1.363812,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "J4Yx2vhDqp7jchfxsv7tcuWJwTw2hXyupXh2ZyFmDkHN",
+    "url": "https://nearblocks.io/txns/J4Yx2vhDqp7jchfxsv7tcuWJwTw2hXyupXh2ZyFmDkHN",
+    "block": 529066859,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 242.937,
+   "kind": "READING",
+   "hf": 1.500536,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "G5RQ5GWJQgUYfyFgWFMHFv5AdStWWNRUpAbdBnQetWvQ",
+    "url": "https://nearblocks.io/txns/G5RQ5GWJQgUYfyFgWFMHFv5AdStWWNRUpAbdBnQetWvQ",
+    "block": 529066962,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 242.937,
+   "kind": "TOPUP_CONFIRMED",
+   "steward": null,
+   "collateral": "0.066238573606484893",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "G5RQ5GWJQgUYfyFgWFMHFv5AdStWWNRUpAbdBnQetWvQ",
+    "url": "https://nearblocks.io/txns/G5RQ5GWJQgUYfyFgWFMHFv5AdStWWNRUpAbdBnQetWvQ",
+    "block": 529066962
+   }
+  },
+  {
+   "t": 242.937,
+   "kind": "CLAIM_MINTED",
+   "claim": "6-0-0",
+   "holder": "deep",
+   "owed": "0.006",
+   "premium": "0.00009",
+   "asset": "WETH",
+   "windowEndsT": 422.937,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "G5RQ5GWJQgUYfyFgWFMHFv5AdStWWNRUpAbdBnQetWvQ",
+    "url": "https://nearblocks.io/txns/G5RQ5GWJQgUYfyFgWFMHFv5AdStWWNRUpAbdBnQetWvQ"
+   }
+  },
+  {
+   "t": 242.937,
+   "kind": "CLAIM_MINTED",
+   "claim": "6-0-1",
+   "holder": "patient",
+   "owed": "0.006",
+   "premium": "0.000159",
+   "asset": "WETH",
+   "windowEndsT": 422.937,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "G5RQ5GWJQgUYfyFgWFMHFv5AdStWWNRUpAbdBnQetWvQ",
+    "url": "https://nearblocks.io/txns/G5RQ5GWJQgUYfyFgWFMHFv5AdStWWNRUpAbdBnQetWvQ"
+   }
+  },
+  {
+   "t": 242.937,
+   "kind": "CLAIM_MINTED",
+   "claim": "6-0-2",
+   "holder": "swift",
+   "owed": "0.003838568729991122",
+   "premium": "0.000107479924439751",
+   "asset": "WETH",
+   "windowEndsT": 422.937,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "G5RQ5GWJQgUYfyFgWFMHFv5AdStWWNRUpAbdBnQetWvQ",
+    "url": "https://nearblocks.io/txns/G5RQ5GWJQgUYfyFgWFMHFv5AdStWWNRUpAbdBnQetWvQ"
+   }
+  },
+  {
+   "t": 276.861,
+   "kind": "READING",
+   "hf": 1.500536,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "DZyHGD4YVgZu7mWutSmwCJb6e28xVkDEuNTbBYtr6LLe",
+    "url": "https://nearblocks.io/txns/DZyHGD4YVgZu7mWutSmwCJb6e28xVkDEuNTbBYtr6LLe",
+    "block": 529067100,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 306.122,
+   "kind": "READING",
+   "hf": 1.500536,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "3B2uVxuG5hMYAodQJgj2e2Ue4ZNy6UJ6rCbix6CMNbEc",
+    "url": "https://nearblocks.io/txns/3B2uVxuG5hMYAodQJgj2e2Ue4ZNy6UJ6rCbix6CMNbEc",
+    "block": 529067219,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 312.51,
+   "kind": "PAYMENT_IN",
+   "amount": "0.016195048654430873",
+   "asset": "WETH",
+   "evidence": {
+    "mark": "proven",
+    "chain": "arbitrum",
+    "tx": "0x764dd61ca4222d26ab16da47fc7c6b4891dd75d77416970f50bdad514a1b952a",
+    "url": "https://arbiscan.io/tx/0x764dd61ca4222d26ab16da47fc7c6b4891dd75d77416970f50bdad514a1b952a",
+    "block": 529067302
+   }
+  },
+  {
+   "t": 354.053,
+   "kind": "READING",
+   "hf": 1.500536,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv",
+    "url": "https://nearblocks.io/txns/DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv",
+    "block": 529067402,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 354.053,
+   "kind": "ESCROW_PROVEN",
+   "debtUnits": "0.000097",
+   "asset": "USDC",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv",
+    "url": "https://nearblocks.io/txns/DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv",
+    "block": 529067402
+   }
+  },
+  {
+   "t": 354.053,
+   "kind": "BUYBACK",
+   "claim": "6-0-0",
+   "amount": "0.00609",
+   "asset": "WETH",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv",
+    "url": "https://nearblocks.io/txns/DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv"
+   }
+  },
+  {
+   "t": 354.053,
+   "kind": "BUYBACK",
+   "claim": "6-0-1",
+   "amount": "0.006159",
+   "asset": "WETH",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv",
+    "url": "https://nearblocks.io/txns/DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv"
+   }
+  },
+  {
+   "t": 354.053,
+   "kind": "BUYBACK",
+   "claim": "6-0-2",
+   "amount": "0.003946048654430873",
+   "asset": "WETH",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv",
+    "url": "https://nearblocks.io/txns/DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv"
+   }
+  },
+  {
+   "t": 354.053,
+   "kind": "BOUGHT_BACK",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv",
+    "url": "https://nearblocks.io/txns/DEqs9Nk9FPsYA7gbnpRGo5ffPHgbYTrzFJbivFjn6Pfv"
+   }
+  },
+  {
+   "t": 373.455,
+   "kind": "PAYOUT",
+   "purpose": "buyback",
+   "amount": "0.00609",
+   "asset": "WETH",
+   "claim": "6-0-0",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "GTXfrdaxUAZMugm8jpZ6chFMQqP8GgdHRVxJvsyskWgs",
+    "url": "https://nearblocks.io/txns/GTXfrdaxUAZMugm8jpZ6chFMQqP8GgdHRVxJvsyskWgs"
+   },
+   "transfer": {
+    "mark": "proven",
+    "chain": "arbitrum",
+    "tx": "0x9531b4e61f965534080645ad3e902113d21d691db56900fb98c505c7ed02f336",
+    "url": "https://arbiscan.io/tx/0x9531b4e61f965534080645ad3e902113d21d691db56900fb98c505c7ed02f336",
+    "block": 529067533
+   }
+  },
+  {
+   "t": 393.315,
+   "kind": "READING",
+   "hf": 1.500536,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "E2havymat6vg9E6XLQMypSTxovJLkeDJoFDC7Zo6gk2K",
+    "url": "https://nearblocks.io/txns/E2havymat6vg9E6XLQMypSTxovJLkeDJoFDC7Zo6gk2K",
+    "block": 529067563,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 407.24,
+   "kind": "PAYOUT",
+   "purpose": "buyback",
+   "amount": "0.006159",
+   "asset": "WETH",
+   "claim": "6-0-1",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "AZaHnXp3EtcdiKetLG12SC9ZJyhaYy8Jkt8KWJcFdnKD",
+    "url": "https://nearblocks.io/txns/AZaHnXp3EtcdiKetLG12SC9ZJyhaYy8Jkt8KWJcFdnKD"
+   },
+   "transfer": {
+    "mark": "proven",
+    "chain": "arbitrum",
+    "tx": "0xd72b9ff2690d67ee55ca0a592844c7226a765fdac3d91ab2589e1a277fce8d1b",
+    "url": "https://arbiscan.io/tx/0xd72b9ff2690d67ee55ca0a592844c7226a765fdac3d91ab2589e1a277fce8d1b",
+    "block": 529067668
+   }
+  },
+  {
+   "t": 428.529,
+   "kind": "READING",
+   "hf": 1.500535,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "5Ufyao5eZTjGfdCXCDfkxny2EJ4FamE1oeXdxDrokd1R",
+    "url": "https://nearblocks.io/txns/5Ufyao5eZTjGfdCXCDfkxny2EJ4FamE1oeXdxDrokd1R",
+    "block": 529067700,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 441.504,
+   "kind": "PAYOUT",
+   "purpose": "buyback",
+   "amount": "0.003946048654430873",
+   "asset": "WETH",
+   "claim": "6-0-2",
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "AEuVQNxz2kDbb7pHd4tvHPRGxwVQdZbegZjKrxQXM58o",
+    "url": "https://nearblocks.io/txns/AEuVQNxz2kDbb7pHd4tvHPRGxwVQdZbegZjKrxQXM58o"
+   },
+   "transfer": {
+    "mark": "proven",
+    "chain": "arbitrum",
+    "tx": "0xe528fd091d032e894e35be98993622f72f12d603874a63000373bd9a8afc2ce4",
+    "url": "https://arbiscan.io/tx/0xe528fd091d032e894e35be98993622f72f12d603874a63000373bd9a8afc2ce4",
+    "block": 529067798
+   }
+  },
+  {
+   "t": 461.661,
+   "kind": "READING",
+   "hf": 1.500535,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "7UevdqbjERypFDMRotL5die4xJFFyRFmdgrGypjSY6iM",
+    "url": "https://nearblocks.io/txns/7UevdqbjERypFDMRotL5die4xJFFyRFmdgrGypjSY6iM",
+    "block": 529067840,
+    "rpcs": 9
+   }
+  },
+  {
+   "t": 472.074,
+   "kind": "PAYOUT",
+   "purpose": "refund",
+   "amount": "0.000097",
+   "asset": "USDC",
+   "claim": null,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "7fm9SwPxM2cbcWxJcNBAcK8RPu4XzFTtAWmAT5iCEe3r",
+    "url": "https://nearblocks.io/txns/7fm9SwPxM2cbcWxJcNBAcK8RPu4XzFTtAWmAT5iCEe3r"
+   },
+   "transfer": {
+    "mark": "proven",
+    "chain": "arbitrum",
+    "tx": "0xe9da6de932a306eeb767386d0856bf24f797153157acd3db76ffd5de780c9472",
+    "url": "https://arbiscan.io/tx/0xe9da6de932a306eeb767386d0856bf24f797153157acd3db76ffd5de780c9472",
+    "block": 529067931
+   }
+  },
+  {
+   "t": 491.607,
+   "kind": "READING",
+   "hf": 1.500535,
+   "evidence": {
+    "mark": "proven",
+    "chain": "near-mainnet",
+    "tx": "5AeCstbYQqngbDQpusqpFg4UUPKQ9NUYdNMPEFWCLxBc",
+    "url": "https://nearblocks.io/txns/5AeCstbYQqngbDQpusqpFg4UUPKQ9NUYdNMPEFWCLxBc",
+    "block": 529067968,
+    "rpcs": 9
+   }
+  }
+ ]
+}

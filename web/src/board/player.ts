@@ -6,6 +6,8 @@ import { flowList, flowOf, txLink } from "./closing";
 import { icon } from "../icons";
 import { mountBoard, type BoardMode, type ReplayChoice } from "./view";
 import { FAST, paceOf } from "./pace";
+import { nextRescue, recordingChain } from "./controls";
+import { chainHeading } from "../chainchip";
 
 const LEAD_IN = -3; // seconds of calm before the trigger
 
@@ -43,7 +45,9 @@ export async function mountReplay(root: HTMLElement, url: string, choice?: { rep
   // At the end the replay stops on the final state and says so in a dialog: the outcome, the last
   // action with its transaction, and WATCH AGAIN. Only that (or REPLAY AGAIN, or a reload) restarts it.
   let prev = 0;
-  const dlg = endDialog(root, () => { dlg.close(); restart(); });
+  // the next rescue in the picker's default order (largest first), offered when this one ends
+  const next = choice ? nextRescue(choice.replays, choice.current) : null;
+  const dlg = endDialog(root, () => { dlg.close(); restart(); }, next ? { text: `WATCH NEXT: ${next.label.split(" · ")[0].toUpperCase()} ON ${chainHeading(recordingChain(next)).toUpperCase()}`, go: () => { dlg.close(); choice!.onPick(next.id); } } : null);
   const ff = root.querySelector<HTMLElement>("[data-ff]");
   function frame(now: number) {
     const dt = Math.min(0.25, (now - (prev || now)) / 1000);
@@ -97,7 +101,7 @@ export async function mountReplay(root: HTMLElement, url: string, choice?: { rep
 }
 
 /** The end-of-replay dialog: what the rescue came to, its last action and that action's transaction. */
-function endDialog(root: HTMLElement, onAgain: () => void) {
+function endDialog(root: HTMLElement, onAgain: () => void, next: { text: string; go: () => void } | null) {
   const d = document.createElement("dialog");
   d.className = "st-end-dialog";
   d.setAttribute("aria-labelledby", "st-end-title");
@@ -105,6 +109,7 @@ function endDialog(root: HTMLElement, onAgain: () => void) {
   d.addEventListener("click", (e) => {
     const el = e.target as HTMLElement;
     if (el.closest("[data-end-again]")) onAgain();
+    else if (el.closest("[data-end-next]")) next?.go();
     else if (el.closest("[data-end-close]") || el === d) d.close();
   });
   return Object.assign(d, {
@@ -118,7 +123,7 @@ function endDialog(root: HTMLElement, onAgain: () => void) {
           <button type="button" class="st-icon-btn" data-end-close aria-label="Close and stay on the final state">${icon("close", 16)}</button>
         </div>
         ${flowOf(b) ? `<div class="st-label">EVERY TRANSACTION, IN ORDER</div>${flowList(log, b)}` : last ? `<div class="st-end-last"><div class="st-label">LAST ACTION</div><p>${esc(last.text)}</p>${last.evidence?.url ? txLink(last.evidence) : ""}</div>` : ""}
-        <div class="st-end-actions"><button type="button" class="st-push st-cut" data-end-again>WATCH AGAIN</button></div>`;
+        <div class="st-end-actions">${next ? `<button type="button" class="st-push st-cut" data-end-next>${esc(next.text)}</button>` : ""}<button type="button" class="${next ? "st-secondary" : "st-push"} st-cut" data-end-again>WATCH AGAIN</button></div>`;
     },
   });
 }

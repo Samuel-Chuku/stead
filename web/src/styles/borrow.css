@@ -193,6 +193,7 @@ button.st-bw-hbalrow:hover { outline: 2px solid var(--st-ink); outline-offset: -
 .st-bw-fundhead, .st-bw-draghead { cursor: move; touch-action: none; user-select: none; }
 
 /* the chains line under the lede, and the chain picker in each chain's own colour when chosen */
+.st-bw-cluster { margin: 4px 0 2px; }
 .st-bw-chainsline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 0; }
 .st-bw-chainsline .st-label { margin-right: 2px; }
 .st-bw-chainsline .st-chain { height: 22px; padding: 0 8px; font-size: 11px; }

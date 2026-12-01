@@ -1,4 +1,4 @@
-// The On mainnet page: Stead's real rescues on every mainnet chain it runs (Ethereum, Base), read
+// The On mainnet page: Stead's real rescues on every mainnet chain it runs (Ethereum, Base, Arbitrum), read
 // from its contract on NEAR mainnet (chainlist.ts), then, per chain, real Aave V3 positions and the
 // real liquidations of the last 24 hours, each with what Stead's contract and stewards would have
 // done at the 1.15 trigger (the contract's formulas and the stewards' real strategies applied to
@@ -20,10 +20,12 @@ const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 const addr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 /** The mainnet chains with an Aave market in the feed, in the order shown. */
-type PanelChain = "ethereum" | "base";
-const PANEL_CHAINS: PanelChain[] = ["ethereum", "base"];
+type PanelChain = "ethereum" | "base" | "arbitrum";
+const PANEL_CHAINS: PanelChain[] = ["ethereum", "base", "arbitrum"];
+/** "Ethereum, Base and Arbitrum". */
+const andList = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const name = (k: PanelChain) => chainByKey(k)!.name;
-/** A link to the chain's own explorer (Etherscan, Basescan). */
+/** A link to the chain's own explorer (Etherscan, Basescan, Arbiscan). */
 const explorer = (k: PanelChain, path: string) => {
   const e = chainByKey(k)!.explorer!;
   return `<a class="st-textlink st-extlink" href="https://${e.host}/${path}" target="_blank" rel="noopener">${e.label}${icon("external", 13)}</a>`;
@@ -132,7 +134,7 @@ function headHtml(): string {
     <header class="st-list-head">
       <div class="st-label st-chain-row"><span>MAINNET</span>${PANEL_CHAINS.map((k) => chainChip(k)).join("")}</div>
       <h1 class="st-page-title">Aave on mainnet, with Stead</h1>
-      <p class="st-list-sub">Stead runs with real funds on ${PANEL_CHAINS.map(name).join(" and ")}, from one contract on NEAR mainnet. First every rescue that contract has run, read straight from it. Then, chain by chain, real Aave V3 positions and real liquidations, read from public RPCs, each with what Stead's contract and stewards would have done at the 1.15 trigger.</p>
+      <p class="st-list-sub">Stead runs with real funds on ${andList(PANEL_CHAINS.map(name))}, from one contract on NEAR mainnet. First every rescue that contract has run, read straight from it. Then, chain by chain, real Aave V3 positions and real liquidations, read from public RPCs, each with what Stead's contract and stewards would have done at the 1.15 trigger.</p>
     </header>
   </section>`;
 }

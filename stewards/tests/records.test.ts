@@ -41,6 +41,15 @@ describe("list pages' records", () => {
     expect(by[6]).toMatchObject({ status: "no reading", hf: null });
   });
 
+  it("an unwound position (aToken dust, no debt) is empty; dust with debt is not", () => {
+    const h = pos(0).health;
+    const dust = { ...h, hf_wad: String(2n ** 128n), collateral_base: "1408", debt_base: "0" };
+    const r = buildRecords([{ ...raw(), positions: [pos(7, { health: dust }), pos(8, { health: { ...dust, debt_base: "500", hf_wad: String(2n * E18) } })] as any, rescues: [], claims: [] }]);
+    const by = Object.fromEntries(r.positions.map((p) => [p.id, p]));
+    expect(by[7].status).toBe("empty");
+    expect(by[8].status).toBe("protected");
+  });
+
   it("rescues, claims and stewards agree with the contract's own numbers", () => {
     const r = buildRecords([raw()]);
     expect(r.rescues[0]).toMatchObject({ id: 12, topUp: "19", asset: "LINK", topUpUsd: 570, bids: 2, winners: [{ steward: "deep", bps: 150, share: "19" }], premiumUsd: 8.55, claims: ["5-1-0"] });

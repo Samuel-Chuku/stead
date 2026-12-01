@@ -1,0 +1,134 @@
+{
+ "version": 1,
+ "replays": {
+  "mainnet-rescue-78.json": {
+   "outcome": "settled",
+   "openedAtMs": 1794639856148,
+   "chain": "ethereum",
+   "stewards": [
+    "deep"
+   ],
+   "topupUsd": 23.57,
+   "bps": [
+    150,
+    150
+   ]
+  },
+  "mainnet-rescue-81.json": {
+   "outcome": "bought back",
+   "openedAtMs": 1794660277683,
+   "chain": "ethereum",
+   "stewards": [
+    "deep"
+   ],
+   "topupUsd": 17.7,
+   "bps": [
+    150,
+    150
+   ]
+  },
+  "mainnet-rescue-82.json": {
+   "outcome": "settled",
+   "openedAtMs": 1794729060127,
+   "chain": "ethereum",
+   "stewards": [
+    "swift",
+    "patient"
+   ],
+   "topupUsd": 17.18,
+   "bps": [
+    280,
+    282
+   ]
+  },
+  "mainnet-rescue-84.json": {
+   "outcome": "bought back",
+   "openedAtMs": 1795863839993,
+   "chain": "base",
+   "stewards": [
+    "patient",
+    "swift"
+   ],
+   "topupUsd": 31.3,
+   "bps": [
+    265,
+    280
+   ]
+  },
+  "mainnet-rescue-89.json": {
+   "outcome": "bought back",
+   "openedAtMs": 1795896869379,
+   "chain": "base",
+   "stewards": [
+    "deep",
+    "patient",
+    "swift"
+   ],
+   "topupUsd": 32.51,
+   "bps": [
+    150,
+    280
+   ]
+  },
+  "mainnet-rescue-90.json": {
+   "outcome": "bought back",
+   "openedAtMs": 1796104922489,
+   "chain": "arbitrum",
+   "stewards": [
+    "deep",
+    "patient",
+    "swift"
+   ],
+   "topupUsd": 26.86,
+   "bps": [
+    150,
+    280
+   ]
+  },
+  "sepolia-demo-rescue-10.json": {
+   "outcome": "bought back",
+   "openedAtMs": 1794117920483,
+   "chain": "sepolia",
+   "stewards": [
+    "deep",
+    "hedged",
+    "patient",
+    "swift"
+   ],
+   "topupUsd": 2493.14,
+   "bps": [
+    150,
+    400
+   ]
+  },
+  "sepolia-demo-rescue-11.json": {
+   "outcome": "bought back",
+   "openedAtMs": 1794298351793,
+   "chain": "sepolia",
+   "stewards": [
+    "hedged",
+    "deep",
+    "patient",
+    "swift"
+   ],
+   "topupUsd": 3325.3,
+   "bps": [
+    63,
+    400
+   ]
+  },
+  "sepolia-demo-rescue-8.json": {
+   "outcome": "bought back",
+   "openedAtMs": 1794040675653,
+   "chain": "sepolia",
+   "stewards": [
+    "hedged"
+   ],
+   "topupUsd": 519.13,
+   "bps": [
+    100,
+    100
+   ]
+  }
+ }
+}

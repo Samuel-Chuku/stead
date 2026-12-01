@@ -1,4 +1,4 @@
-// npx tsx scripts/mainnet-panel.ts [--chains ethereum,base] [--once] [--every 300] [--out file] [--state file] [--backfill N] [--serve 8787] [--host 127.0.0.1]
+// npx tsx scripts/mainnet-panel.ts [--chains ethereum,base,arbitrum] [--once] [--every 300] [--out file] [--state file] [--backfill N] [--serve 8787] [--host 127.0.0.1]
 //
 // READ-ONLY feed for the front end's mainnet panel (see src/panel.ts). Runs a cycle every
 // `--every` seconds, writes the feed JSON (atomically) and keeps its own state (known borrowers,
@@ -31,6 +31,9 @@ const RPCS: Record<PanelMarket["chain"], string[]> = {
   // free node caps a log range at 100 blocks, publicnode refuses older ranges as "archive")
   ethereum: [...new Set([...list("MAINNET_RPC_URL", "MAINNET_RPC_FALLBACK"), "https://ethereum-rpc.publicnode.com", "https://rpc.mevblocker.io", "https://rpc.flashbots.net"])],
   base: [...new Set([...list("BASE_RPC_URL", "BASE_RPC_FALLBACK"), "https://base-rpc.publicnode.com", "https://mainnet.base.org"])],
+  // Arbitrum: Arbitrum's own node serves 40,000-block log ranges a week back; publicnode, dRPC and
+  // BlockPI refuse them, so only the keyed main node goes before it
+  arbitrum: [...new Set([...list("ARBITRUM_RPC_URL").filter((u) => !/blockpi|drpc|publicnode/.test(u)), "https://arb1.arbitrum.io/rpc"])],
 };
 /** Ethereum keeps the given path; another chain adds its name before the extension. */
 const named = (path: string, c: PanelMarket["chain"]) => (c === "ethereum" ? path : path.replace(/(\.json)?$/, `-${c}.json`));

@@ -399,7 +399,7 @@ export async function mountProofs(root: HTMLElement, replays: { id: string; url:
     <section class="st-panel st-sect" aria-labelledby="proofs-h" data-proofs>
       <div class="st-sect-head">
         <div><div class="st-label">PROOFS</div><h1 class="st-page-title" id="proofs-h">Every step, linked to its record</h1>
-        <p class="st-list-sub">Each verified reading, bid, top-up, claim and payment behind the ${logs.length} recorded rescues, newest first. ${main ? "Real funds on Ethereum and Base mainnet, contract app.usestead.near. " : ""}A PROVEN reading is an OutLayer proof that several ${evm} RPCs agreed on the block.</p></div>
+        <p class="st-list-sub">Each verified reading, bid, top-up, claim and payment behind the ${logs.length} recorded rescues, newest first. ${main ? "Real funds on Ethereum, Base and Arbitrum mainnet, contract app.usestead.near. " : ""}A PROVEN reading is an OutLayer proof that several ${evm} RPCs agreed on the block.</p></div>
         <p class="st-proof-count" data-proof-count aria-live="polite"></p>
       </div>
       <div class="st-list-tools st-proof-tools">
@@ -407,7 +407,7 @@ export async function mountProofs(root: HTMLElement, replays: { id: string; url:
           ${kinds.filter((k) => count(k.id) > 0).map((k) => `<option value="${k.id}">${k.id === "all" ? "Every record" : k.label.charAt(0) + k.label.slice(1).toLowerCase()} (${count(k.id)})</option>`).join("")}
         </select></label>
         <label class="st-select"><span class="st-select-label">Chain</span><select data-chain-select>
-          <option value="all">Every chain</option><option value="near">NEAR</option><option value="evm">${main ? "Ethereum and Base" : evm}</option>
+          <option value="all">Every chain</option><option value="near">NEAR</option><option value="evm">${main ? "Ethereum, Base and Arbitrum" : evm}</option>
         </select></label>
       </div>
       <div class="st-table-wrap">

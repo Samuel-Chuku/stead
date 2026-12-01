@@ -15,7 +15,9 @@ import { homeTransferGas } from "../../../stewards/src/gaslimits";
 const homeGas = (kind: "native" | "erc20", chain: string) => homeTransferGas(kind, chainByKey(chain)?.id);
 
 type Opts = { net: Net; account: string; home: Address; onDone: () => void };
-const CHAINS_BY_NET: Record<Net, ChainKey[]> = { mainnet: ["base", "ethereum"], testnet: ["base-sepolia"] };
+const CHAINS_BY_NET: Record<Net, ChainKey[]> = { mainnet: ["base", "ethereum", "arbitrum"], testnet: ["base-sepolia", "arbitrum-sepolia"] };
+/** "Base, Ethereum and Arbitrum". */
+const andList = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const fmt = (v: bigint, d: number, p = 6) => {
   const [w, f = ""] = formatUnits(v, d).split(".");
   return f ? `${w}.${f.slice(0, p).replace(/0+$/, "") || "0"}` : w;
@@ -77,7 +79,7 @@ export function openHomeWallet(o: Opts) {
       shell(`<div class="st-bw-manual"><div class="st-bw-qr">${q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })}</div><div>
         <div class="st-label">YOUR HOME ADDRESS</div><p class="st-mono st-bw-addr">${esc(home)}</p>
         <button class="st-bw-copy" data-copy>${icon("check", 12)}<span>COPY</span></button>
-        <p class="st-bw-quiet">The same address on ${CHAINS_BY_NET[net].map((c) => esc(chainByKey(c)!.name)).join(" and ")} (and every EVM chain). Send only EVM tokens to it. Only your NEAR account can move them.</p></div></div>
+        <p class="st-bw-quiet">The same address on ${andList(CHAINS_BY_NET[net].map((c) => esc(chainByKey(c)!.name)))} (and every EVM chain). Send only EVM tokens to it. Only your NEAR account can move them.</p></div></div>
         <div class="st-label">OR FROM NEAR OR ANOTHER CHAIN</div>
         <div class="st-bw-chips">${CHAINS_BY_NET[net].map((c) => `<button class="st-bw-chainbtn" data-intents-to="${c}" ${net === "mainnet" ? "" : "disabled"}>${icon((chainByKey(c)?.icon ?? "ethereum") as IconName, 16)}<span>ETH on ${esc(chainByKey(c)!.name)}</span></button>`).join("")}</div>
         <p class="st-bw-quiet">${net === "mainnet" ? "Through NEAR Intents: pay from NEAR or another chain, ETH arrives here." : "NEAR Intents is mainnet only."}</p>`);
