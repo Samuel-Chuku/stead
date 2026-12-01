@@ -18,6 +18,11 @@ import { PERP } from "./orderly.js";
 import { adjust, aiConfig, aiEnabled, aiWarning, type AiContext } from "./ai.js";
 import { log, short, fmt } from "./log.js";
 import { defaultChain, onOf, priceOn, balanceOn, type ChainContext } from "./chain.js";
+import { collateralNeed, survey, timingsFor, treasuryChainOf, type Survey } from "./treasuryio.js";
+import { GAS_RESERVE, describeInventory, type AssetKey } from "./treasury.js";
+import { executeMove, limitsFromEnv } from "./mover.js";
+import { realMoveDeps } from "./moverio.js";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { nowNs, settlementRepayUnits, type Rescue, type Position, type Params, type Claim, type Watch } from "./types.js";
 
 const TAKEOVER_AFTER_NS = 180n * 1_000_000_000n;
@@ -258,6 +263,7 @@ export class Steward {
     const before = this.settings;
     adjust({ steward: this.name, role: ROLES[this.name], current: before, recent: this.recent, prices: this.prices })
       .then((r) => {
+        if (r.ms !== undefined) this.timings.record("ai", r.ms);
         if (!r.verified && !r.applied_unverified) {
           log(this.name, `[ai] not applied (${r.error}): keeping settings · ${r.model} @ ${r.provider}`);
           return;
@@ -450,6 +456,10 @@ export class Steward {
       view<{ lt_bps: number }>("get_market", { market_id: this.x.marketId }),
     ]);
     if (!nh || !pos.health) return;
+    if (!this.surveyed.has(r.id)) {
+      this.surveyed.add(r.id);
+      void this.treasurySurvey(r, params).catch((e) => log(this.name, `treasury (dry): auction ${r.id}: ${(e as Error).message.split("\n")[0].slice(0, 120)}`));
+    }
     const px = Number(BigInt(pos.health.collateral_price_base)) / 1e8;
     if (this.prices.at(-1)?.collateralUsd !== px) this.prices = [...this.prices, { at: new Date().toISOString(), collateralUsd: px }].slice(-20);
     const a: AuctionView = {
@@ -466,7 +476,9 @@ export class Steward {
       // never bid more than can actually be supplied: on Ethereum and Base (and Base Sepolia, which has
       // no test-token faucet), a steward not opted in to NEAR Intents can only top up from the
       // collateral its own wallet already holds
-      capacityUnits: bidCapacity(
+      capacityUnits: this.treasuryLive
+        ? (await this.surveyFor(r, params)).capacity
+        : bidCapacity(
         this.capacityUnits ??
           (await marketAssets(this.x.marketId, this.x.pub).then((m) => {
             const c = capacityFor(this.capacity, m.cSym);
@@ -508,6 +520,95 @@ export class Steward {
 
   /** Buy the share through NEAR Intents and wrap it; any outcome but a confirmed delivery falls back to
    *  the WETH already held. Time left for the top-up itself is protected: at least 45 s. */
+  /** How long this steward's steps really take (AI, signing per chain, deliveries): its time model. */
+  private _timings?: ReturnType<typeof timingsFor>;
+  get timings() {
+    return (this._timings ??= timingsFor(this.name));
+  }
+  private surveyed = new Set<number>();
+
+  /** Read and quote only (STEWARD_TREASURY=dry, the default; "off" skips it): for an auction it sees, what
+   *  it holds on every chain, how it would bring its share to this market's chain and how long that would
+   *  take (its AI call included), and how much it could bring in time. Logged; nothing moves; bidding
+   *  never waits for it. */
+  /** STEWARD_TREASURY=live (mainnet, real funds only): bids count everything the steward can bring in
+   *  time from any chain; a won top-up and a settlement repay first bring the funds to the market's chain
+   *  through NEAR Intents (the mover: own recipients, limits, never sent twice). */
+  get treasuryLive(): boolean {
+    return process.env.STEWARD_TREASURY === "live" && this.x.realFunds && cfg.nearNetwork === "mainnet";
+  }
+  private surveys = new Map<number, { at: number; s: Survey }>();
+  /** The rescue's collateral need priced against the whole treasury (cached 30 s per rescue). */
+  private async surveyFor(r: Rescue, params: Params): Promise<Survey> {
+    const hit = this.surveys.get(r.id);
+    if (hit && Date.now() - hit.at < 30_000) return hit.s;
+    const chain = treasuryChainOf(this.x.evm);
+    const a = await marketAssets(this.x.marketId, this.x.pub);
+    const network = cfg.nearNetwork === "mainnet" ? "mainnet" : "testnet";
+    const capUnits = this.capacityUnits ?? (await marketAssets(this.x.marketId, this.x.pub).then((m) => { const c = capacityFor(this.capacity, m.cSym); return c === undefined ? undefined : units(c, m.cDec); }));
+    const top = BigInt(r.topup_units);
+    const share = capUnits !== undefined && capUnits < top ? capUnits : top;
+    const need = chain ? collateralNeed(chain, a.cSym, share, Number(BigInt(params.topup_deadline_ns) / 1_000_000n), network) : null;
+    if (!chain || !need) throw new Error(`${a.cSym} on ${this.x.evm} is not something the treasury moves`);
+    const s = await survey({ home: this.evm.address, near: this.account }, need, network, this.timings, aiEnabled() && process.env.STEWARD_AI_PER_AUCTION === "true", capUnits);
+    this.surveys.set(r.id, { at: Date.now(), s });
+    return s;
+  }
+
+  /** Bring `units` of one of `accept` to the market's chain before `deadlineMs`, from wherever the
+   *  steward holds money (the planner's best plan; two sources move in parallel). Already there: nothing
+   *  moves. A move not delivered in time throws (nothing is re-sent; the next tick waits on it again). */
+  private async bringFunds(what: "topup" | "repay", rescueId: number, accept: AssetKey[], units: bigint, deadlineMs: number): Promise<void> {
+    const chain = accept[0].split(":")[0] as keyof typeof GAS_RESERVE;
+    const who = { name: this.name, home: this.evm.address, near: this.account };
+    const s = await survey(who, { accept, units, timeLeftMs: deadlineMs - Date.now() }, "mainnet", this.timings, false);
+    const best = s.plans[0];
+    if (best.kind === "have" && best.feasible) return;
+    if (!best.feasible) throw new Error(`can't bring ${units} ${accept[0]} in time: ${best.why}`);
+    const moves = best.steps.filter((x): x is Extract<typeof x, { do: "move" }> => x.do === "move");
+    if (!moves.length) throw new Error(`plan "${best.why}" needs a ${best.kind} step on ${chain} that the top-up doesn't do yet`);
+    // a home with no coin on the target chain buys its gas reserve with the first move
+    const nativeKey = `${chain}:ETH` as AssetKey;
+    const nativeHeld = s.inventory.units[nativeKey] ?? 0n;
+    const gap = accept[0] === nativeKey && nativeHeld < GAS_RESERVE[chain] ? GAS_RESERVE[chain] - nativeHeld : 0n;
+    const budgetMs = deadlineMs - Date.now() - 45_000 - this.timings.p90(`sign:${chain}`);
+    log(this.name, `treasury: ${what} for rescue ${rescueId}: ${best.why} · bringing ${moves.map((m) => `${m.amountOut} from ${m.from}${m.via ? " (unwrap first)" : ""}`).join(" + ")}${gap ? ` + ${gap} for gas on ${chain}` : ""} · ${Math.round(budgetMs / 1000)} s to deliver`);
+    const deps = realMoveDeps(who);
+    const results = await Promise.all(
+      moves.map((m, i) =>
+        executeMove({ key: `rescue-${rescueId}:${what}:${m.from}${m.via ? "+unwrap" : ""}`, from: m.from, via: m.via, to: m.to, amountOut: m.amountOut + (i === 0 ? gap : 0n), budgetMs }, who, deps, limitsFromEnv(), this.timings),
+      ),
+    );
+    for (const r of results) log(this.name, `treasury: ${what} for rescue ${rescueId}: ${r.from} → ${r.to} ${r.state}${r.depositTx ? ` · deposit ${short(r.depositTx)}` : ""}${r.deliveryTxs?.length ? ` · delivered ${r.deliveryTxs.map((h) => short(h)).join(" ")}` : ""}${r.signMs ? ` · signed ${Math.round(r.signMs / 1000)} s` : ""}${r.deliverMs ? ` · delivery ${Math.round(r.deliverMs / 1000)} s` : ""}${r.note ? ` · ${r.note}` : ""}`);
+    const bad = results.filter((r) => r.state !== "delivered");
+    if (bad.length) throw new Error(`${what} funds not delivered: ${bad.map((r) => `${r.from} ${r.state}`).join(", ")}`);
+  }
+
+  private async treasurySurvey(r: Rescue, params: Params) {
+    if ((process.env.STEWARD_TREASURY ?? "dry") === "off") return;
+    const chain = treasuryChainOf(this.x.evm);
+    if (!chain) return;
+    const a = await marketAssets(this.x.marketId, this.x.pub);
+    const network = cfg.nearNetwork === "mainnet" ? "mainnet" : "testnet";
+    const capUnits = this.capacityUnits ?? (await marketAssets(this.x.marketId, this.x.pub).then((m) => { const c = capacityFor(this.capacity, m.cSym); return c === undefined ? undefined : units(c, m.cDec); }));
+    const top = BigInt(r.topup_units);
+    const share = capUnits !== undefined && capUnits < top ? capUnits : top;
+    const windowMs = Number(BigInt(params.topup_deadline_ns) / 1_000_000n);
+    const need = collateralNeed(chain, a.cSym, share, windowMs, network);
+    if (!need) return log(this.name, `treasury (dry): auction ${r.id}: ${a.cSym} is not a token the treasury moves`);
+    const s = await survey({ home: this.evm.address, near: this.account }, need, network, this.timings, aiEnabled() && process.env.STEWARD_AI_PER_AUCTION === "true", capUnits);
+    const best = s.plans[0];
+    const f = (u: bigint) => fmt(u, a.cDec, 6);
+    const ai = s.time.aiReserve ? `AI reserve ${(s.time.aiReserve / 1000).toFixed(1)} s (p90 of ${this.timings.count("ai")} calls, fallback: this plan)` : "AI not asked per auction";
+    log(this.name, `treasury (dry): auction ${r.id} on ${chain}: share ${f(share)} ${a.cSym} · holds ${describeInventory(s.inventory, network)} · ${best.feasible ? "would" : "can't"} ${best.why} · could bring ${f(s.capacity)} in the ${windowMs / 1000} s window · ${ai}${network === "testnet" ? " · testnet: routes priced on mainnet, nothing would move" : ""}${s.noRoute.length ? ` · no route: ${s.noRoute.join("; ").slice(0, 160)}` : ""}`);
+    try {
+      mkdirSync(join(REPO, "stewards", "logs"), { recursive: true });
+      appendFileSync(join(REPO, "stewards", "logs", `treasury-${this.name}.jsonl`), JSON.stringify({ at: new Date().toISOString(), rescue: r.id, chain, share: share.toString(), capacity: s.capacity.toString(), plans: s.plans.slice(0, 3), noRoute: s.noRoute, aiReserveMs: s.time.aiReserve }, (_k, v) => (typeof v === "bigint" ? v.toString() : v)) + "\n");
+    } catch {
+      /* logging must never stop the steward */
+    }
+  }
+
   /** Rescue → when this steward last tried to buy its repay through NEAR Intents (one try per 10 min). */
   private repayBuys = new Map<number, number>();
 
@@ -516,6 +617,16 @@ export class Steward {
    *  gas for the repay if its home has none. It commits only after the USDC is in hand: a failed or slow
    *  purchase leaves the decision exactly as before. Unused USDC stays at the home for the next one. */
   private async buyRepay(rescueId: number, debtToken: Address, need: bigint): Promise<void> {
+    if (this.treasuryLive) {
+      const chain = treasuryChainOf(this.x.evm);
+      const have = await balanceOn(this.x, debtToken, this.evm.address);
+      const last = this.repayBuys.get(rescueId);
+      if (!chain || have >= need || (last !== undefined && Date.now() - last < 10 * 60_000)) return;
+      this.repayBuys.set(rescueId, Date.now());
+      const margin = (need - have) / 100n > 10_000n ? (need - have) / 100n : 10_000n;
+      await this.bringFunds("repay", rescueId, [`${chain}:USDC` as AssetKey], need + margin, Date.now() + 5 * 60_000).catch((e) => log(this.name, `treasury: repay for rescue ${rescueId}: ${(e as Error).message}`));
+      return;
+    }
     if (!this.intents) return;
     const last = this.repayBuys.get(rescueId);
     if (last !== undefined && Date.now() - last < 10 * 60_000) return;
@@ -629,6 +740,10 @@ export class Steward {
       await this.prep.get(r.id); // the preparation after the bid, if still running (never throws)
       const a = await marketAssets(this.x.marketId, this.x.pub);
       const share = BigInt(m.share_units);
+      if (this.treasuryLive) {
+        const need = collateralNeed(treasuryChainOf(this.x.evm)!, a.cSym, share, 0, "mainnet");
+        if (need) await this.bringFunds("topup", r.id, need.accept, share, Number(BigInt(r.topup_deadline) / 1_000_000n));
+      }
       const gatewayOk = a.cSym === "WETH" && !!this.x.aave.wethGateway && (await this.marketVerified());
       const viaGateway = (intentsCapitalOn(this.x.evm, cfg.nearNetwork, a.cSym, !!this.intents) || this.topupFromEth) && gatewayOk;
       let tx: Hex;

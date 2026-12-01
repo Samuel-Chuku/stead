@@ -54,6 +54,12 @@ describe("RPC routing from the provider keys", () => {
   it("sets nothing for a provider whose key is missing (the code's public defaults apply)", () => {
     expect(routingPlan(() => undefined)).toEqual({});
   });
+  it("a key with a stray space or newline is trimmed: the node URLs never carry it (Alchemy answered 401)", () => {
+    const p = routingPlan((n) => (n === "ALCHEMY_MAINNET_KEY" ? "AM    \n" : n === "ALCHEMY_TESTNET_KEY" ? "  AT" : undefined));
+    for (const v of Object.values(p)) expect(v).not.toMatch(/\s|%20/);
+    expect(p.ARBITRUM_RPC_URL).toMatch(/alchemy\.com\/v2\/AM$/);
+    expect(routingPlan((n) => (n === "ALCHEMY_MAINNET_KEY" ? "   " : undefined))).toEqual({});
+  });
 });
 
 describe("node order", () => {

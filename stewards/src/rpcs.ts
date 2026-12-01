@@ -40,7 +40,10 @@ const EVM_VARS: Record<string, [string, string]> = {
 const TESTNETS = new Set(["sepolia", "base-sepolia", "arbitrum-sepolia"]);
 
 /** The routing plan as .env names → values, from the provider keys `get` returns (empty if none). */
-export function routingPlan(get: (name: string) => string | undefined): Record<string, string> {
+export function routingPlan(getRaw: (name: string) => string | undefined): Record<string, string> {
+  // a key or URL copied with a stray space or newline would otherwise become part of the URL
+  // (Alchemy then answers 401): every value is trimmed, and a blank one counts as unset
+  const get = (name: string) => getRaw(name)?.trim() || undefined;
   const out: Record<string, string> = {};
   const set = (k: string, v: string) => v && (out[k] = v);
   // NEAR mainnet
@@ -49,7 +52,7 @@ export function routingPlan(get: (name: string) => string | undefined): Record<s
   const nm = nearMain.find((x) => !!x);
   if (dm || get("BLOCKPI_NEAR_MAINNET_URL") || get("ALLTHATNODE_NEAR_MAINNET_URL")) {
     set("MAINNET_NEAR_RPC_URL", nm!);
-    // transactions through BlockPI (Samuel, 2026-11-30): it returns long calls (MPC signatures), which
+    // transactions through BlockPI: it returns long calls (MPC signatures), which
     // dRPC doesn't; reads stay on dRPC
     set("MAINNET_NEAR_TX_RPC_URL", get("BLOCKPI_NEAR_MAINNET_URL") || nm!);
     set("MAINNET_NEAR_RPC_FALLBACK", join(nearMain.filter((x) => x !== nm)));

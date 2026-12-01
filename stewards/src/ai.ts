@@ -85,6 +85,8 @@ export interface AiContext {
 }
 
 export interface AiRecord {
+  /** How long the model took to answer (or fail), ms: the steward budgets its time with these. */
+  ms?: number;
   at: string;
   steward: string;
   provider: string;
@@ -294,11 +296,13 @@ export async function adjust(c: AiContext, conf: AiConfig = aiConfig()): Promise
   let last: AiRecord | undefined;
   for (const model of conf.models) {
     let rec: AiRecord;
+    const t0 = Date.now();
     try {
       rec = await ask(model, c, conf);
     } catch (e) {
       rec = { at: new Date().toISOString(), steward: c.steward, provider: conf.host, model, before: c.current, applied: c.current, verified: false, error: (e as Error).message, verify_url: conf.attestation === "near-ai" ? verifyUrl(model) : undefined };
     }
+    rec.ms = Date.now() - t0;
     try {
       mkdirSync(LOG_DIR, { recursive: true });
       appendFileSync(join(LOG_DIR, `ai-${c.steward}.jsonl`), JSON.stringify(rec) + "\n");

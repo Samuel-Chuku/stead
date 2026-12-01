@@ -9,11 +9,19 @@ import { routingPlan } from "./rpcs.js";
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ENV_FILE = join(REPO, ".env");
 
-function parseEnv(text: string): Record<string, string> {
+/** `.env` lines: `KEY=value`, `export KEY=value`, quoted values kept whole; an unquoted value ends at an
+ *  inline comment (whitespace then `#`), so a note after a key never becomes part of a URL. */
+export function parseEnv(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const line of text.split("\n")) {
     const m = line.match(/^\s*(?:export\s+)?([A-Z0-9_]+)=(.*)$/);
-    if (m) out[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
+    if (!m) continue;
+    let v = m[2].trim();
+    if (v.startsWith('"') || v.startsWith("'")) {
+      const end = v.indexOf(v[0], 1);
+      v = end > 0 ? v.slice(1, end) : v.slice(1);
+    } else v = v.replace(/\s+#.*$/, "").trim();
+    out[m[1]] = v;
   }
   return out;
 }
