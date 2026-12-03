@@ -1,6 +1,6 @@
 // Stead front end: the app shell (sidebar, mobile drawer, theme switch) and hash routes.
 // Pages fill the content column; the shell holds no data of its own.
-import { chainChip } from "./chainchip";
+import { tryChainOf, tryPickHtml, mainnetElsewhereHtml, type TryNet } from "./own/trypick";
 import { loadingHtml, loadingStep } from "./loading";
 import { icon, logo, type IconName } from "./icons";
 import { startAgoTicker } from "./time";
@@ -350,20 +350,18 @@ function fill(r: Route) {
       gone = true;
       stop();
     };
-    // testnet: a chain picker on top (?chain=); Sepolia (LINK/DAI, the original page) unless another is picked
+    // a network switch and that network's chains on top (?net=, ?chain=): testnet Sepolia (the guided
+    // demo) unless another is picked; mainnet Ethereum (the dashboard), Base and Arbitrum (from Borrow)
     const q = new URLSearchParams(location.search);
-    const chain = q.get("net") === "mainnet" ? null : q.get("chain") === "base-sepolia" || q.get("chain") === "arbitrum-sepolia" ? q.get("chain") : "sepolia";
-    let body = content;
-    if (chain) {
-      const opts: [string, string][] = [["sepolia", "LINK/DAI"], ["base-sepolia", "WETH/USDC"], ["arbitrum-sepolia", "WETH/USDC"]];
-      content.innerHTML = `<div class="st-trypick" role="group" aria-label="Testnet to protect a position on"><span class="st-label">TESTNET</span>${opts
-        .map(([k, pair]) => `<a class="st-demo-chainbtn" href="?${k === "sepolia" ? "" : `chain=${k}`}#/try" aria-pressed="${k === chain}">${chainChip(k)}<span class="st-demo-chainpair">${pair}</span></a>`)
-        .join("")}</div><div data-trybody></div>`;
-      body = content.querySelector<HTMLElement>("[data-trybody]")!;
-      body.innerHTML = loadingHtml({ label: "PROTECT AN AAVE POSITION", step: "Loading the wallet tools", shape: "position" });
-    }
-    if (chain && chain !== "sepolia") {
-      void import("./own/trychain").then((m) => (gone ? undefined : (stop = m.mountTryChain(body, chain as "base-sepolia" | "arbitrum-sepolia"))));
+    const tryNet: TryNet = q.get("net") === "mainnet" ? "mainnet" : "testnet";
+    const chain = tryChainOf(tryNet, q.get("chain"));
+    content.innerHTML = `${tryPickHtml(tryNet, chain)}<div data-trybody></div>`;
+    const body = content.querySelector<HTMLElement>("[data-trybody]")!;
+    body.innerHTML = loadingHtml({ label: "PROTECT AN AAVE POSITION", step: "Loading the wallet tools", shape: "position" });
+    if (tryNet === "mainnet" && chain !== "ethereum") {
+      body.innerHTML = mainnetElsewhereHtml(chain);
+    } else if (chain === "base-sepolia" || chain === "arbitrum-sepolia") {
+      void import("./own/trychain").then((m) => (gone ? undefined : (stop = m.mountTryChain(body, chain))));
     } else
       void import("./own/polyfill")
         .then(() => import("./own/page"))

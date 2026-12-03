@@ -684,10 +684,32 @@
 .st-own-poslist .st-dash-posrow { grid-template-columns: minmax(220px, 1.4fr) repeat(4, minmax(0, 1fr)) 56px; }
 @media (max-width: 900px) { .st-own-poslist .st-dash-posrow { grid-template-columns: repeat(2, minmax(0, 1fr)) 56px; } }
 
-/* Protect a position: the testnet picker and the NEAR-only steps (Base / Arbitrum Sepolia) */
-.st-trypick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
-.st-trypick .st-label { margin-right: 4px; }
-.st-trypick a.st-demo-chainbtn { text-decoration: none; }
+/* Protect a position: the network switch and each network's chains, as tiles in the chain's colour */
+.st-trypick { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin: 0 0 12px; }
+.st-trypick-nets { display: inline-flex; border: var(--st-border); align-self: stretch; }
+.st-trypick-nets a { display: inline-flex; align-items: center; padding: 0 14px; min-height: 52px; font: 600 11px var(--st-font-head); letter-spacing: .09em; color: var(--st-ink); text-decoration: none; background: var(--st-panel); }
+.st-trypick-nets a + a { border-left: var(--st-border); }
+.st-trypick-nets a[aria-pressed="true"] { background: var(--st-ink); color: var(--st-panel); }
+.st-trypick-nets a[aria-pressed="false"]:hover { background: var(--st-inset); }
+.st-trypick-chains { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 auto; }
+.st-trytile { --c: var(--st-hair); --e: var(--c); position: relative; display: inline-flex; align-items: center; gap: 10px; min-height: 52px; min-width: 190px; padding: 6px 14px 6px 6px; border: 1.5px solid var(--e); background: var(--st-panel); color: var(--st-ink); text-decoration: none; transition: background-color .12s steps(2), color .12s steps(2); }
+.st-trytile--ethereum { --c: var(--st-chain-ethereum); }
+.st-trytile--base { --c: var(--st-chain-base); }
+.st-trytile--arbitrum { --c: var(--st-chain-arbitrum); --e: var(--st-chain-arbitrum-edge); }
+.st-trytile-icon { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; flex: none; background: var(--c); color: #fff; border: 1.5px solid var(--e); }
+.st-trytile.is-test .st-trytile-icon { background: transparent; color: var(--e); }
+.st-trytile-words { display: flex; flex-direction: column; gap: 2px; }
+.st-trytile-name { font: 700 15px var(--st-font-head); letter-spacing: -.01em; }
+.st-trytile-pair { font: 600 11px var(--st-font-head); letter-spacing: .09em; color: var(--st-quiet); }
+.st-trytile-on { margin-left: auto; display: inline-flex; }
+.st-trytile[aria-pressed="false"]:hover { background: var(--st-inset); }
+.st-trytile[aria-pressed="true"] { background: var(--c); color: #fff; }
+.st-trytile[aria-pressed="true"] .st-trytile-pair { color: #fff; opacity: .85; }
+.st-trytile[aria-pressed="true"] .st-trytile-icon { background: #fff; color: var(--c); border-color: #fff; }
+.st-trytile--arbitrum[aria-pressed="true"] .st-trytile-icon { color: var(--st-chain-arbitrum); }
+.st-trytile:focus-visible, .st-trypick-nets a:focus-visible { outline: 2px solid var(--st-ink); outline-offset: 2px; }
+@media (max-width: 900px) { .st-trypick-nets { width: 100%; } .st-trypick-nets a { flex: 1; justify-content: center; min-height: 44px; } .st-trytile { flex: 1 1 100%; min-width: 0; } }
+/* the NEAR-only steps (Base / Arbitrum, Sepolia or mainnet) */
 .st-try-steps { list-style: none; margin: 16px 0; padding: 0; display: grid; gap: 10px; }
 .st-try-steps > li { border: var(--st-border); padding: 14px 16px; background: var(--st-panel); display: flex; flex-direction: column; gap: 8px; }
 .st-try-steps > li.is-now { background: var(--st-inset); }
@@ -722,3 +744,5 @@
   .st-run-strat-rule { font-size: 12px; }
 }
 .st-run-where { margin-top: 12px; }
+/* the picker above the page carries the network switch; the page's own copy is hidden under it */
+[data-trybody] .st-own-net, [data-trybody] .st-own-netseg { display: none; }
