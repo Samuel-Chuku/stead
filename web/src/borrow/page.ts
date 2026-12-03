@@ -3,7 +3,7 @@
 // signed by MPC as the user's own NEAR account (their home address). No EVM wallet, no EVM key.
 import { chainCluster } from "../chainchip";
 import { formatEther, formatUnits, parseEther, parseUnits, type Address, type Hex } from "viem";
-import { chainById, chainByKey, TOKENS, type ChainKey } from "../../../stewards/src/chains";
+import { chainById, chainByKey, knownSymbol, TOKENS, type ChainKey } from "../../../stewards/src/chains";
 import { tokenMark } from "../own/tokenmarks";
 import { icon, type IconName } from "../icons";
 import { connectNear, nearAccount, onNearAccount, setNearNetwork, nearNetwork, nearCall } from "../wallet/near";
@@ -285,10 +285,7 @@ export function mountBorrow(root: HTMLElement): () => void {
       </div>
       <div class="st-bw-card">
         <div class="st-label">CHAIN</div>
-        ${markets ? `<div class="st-bw-chains">${markets.map((m) => {
-          const ch = chainById(m.chain_id);
-          return `<button class="st-bw-chain st-bw-chain--${ch?.key === "base" || ch?.key === "base-sepolia" ? "base" : ch?.key === "arbitrum" || ch?.key === "arbitrum-sepolia" ? "arbitrum" : "ethereum"}${m.id === marketId ? " is-on" : ""}" data-market="${m.id}" aria-pressed="${m.id === marketId}">${icon((ch?.icon ?? "ethereum") as IconName, 16)}<span>${esc(ch?.name ?? `chain ${m.chain_id}`)}</span></button>`;
-        }).join("")}</div>` : `<p class="st-bw-quiet">Reading markets…</p>`}
+        ${markets ? chainPicker(markets) : `<p class="st-bw-quiet">Reading markets…</p>`}
         <div class="st-label">YOUR AAVE POSITIONS</div>
         ${positions === null ? `<p class="st-bw-quiet">Reading positions…</p>` : mine.length ? `<ul class="st-bw-plist">${mine.map((p) => `<li class="st-bw-prow"><button data-pos="${p.id}" aria-pressed="${p.id === selected}"><span class="st-bw-aave">AAVE</span> #${p.id} <span class="st-mono">${short(p.evm_address)}</span>${p.active_auction !== null ? `<span class="st-bw-pflag">AUCTION</span>` : p.open_rescues.length ? `<span class="st-bw-pflag">CLAIM OPEN</span>` : ""}</button><button class="st-bw-peekbtn st-cut" data-peek="${p.id}" aria-label="Peek at position #${p.id}">PEEK</button></li>`).join("")}</ul>` : `<p class="st-bw-quiet">None on this chain yet.</p>`}
         <button class="st-bw-btn${mine.length ? " st-bw-btn--ghost" : ""} st-cut" data-open ${readOnly() || !markets ? "disabled" : ""}>${mine.length ? "OPEN ANOTHER POSITION" : "OPEN A POSITION"}</button>
@@ -329,42 +326,72 @@ export function mountBorrow(root: HTMLElement): () => void {
     const d = document.createElement("dialog");
     d.className = "st-bw-dialog st-bw-peek";
     d.setAttribute("aria-label", `Position #${p.id}`);
-    const paint = (body: string) => {
-      d.innerHTML = `<div class="st-bw-fundhead"><div class="st-label">POSITION #${p.id} · ${esc((c?.name ?? "").toUpperCase())}</div><button class="st-icon-btn" data-x aria-label="Close">${icon("close", 16)}</button></div>
-        <p class="st-mono st-bw-addr">${esc(p.evm_address)}</p>
-        ${body}
-        <div class="st-bw-peekacts">
-          <button class="st-bw-btn st-cut" data-go>OPEN THIS POSITION</button>
-          ${rid !== null ? `<a class="st-bw-btn st-bw-btn--ghost st-cut" href="${rescueWatchHref(net, BORROW_NET[net].contract, rid, p.active_auction !== null ? "auction" : "open")}">WATCH RESCUE #${rid}</a>` : ""}
-          ${c?.explorer ? `<a class="st-textlink" href="https://${c.explorer.host}/address/${p.evm_address}" target="_blank" rel="noopener">${esc(c.explorer.label)}${icon("external", 12)}</a>` : ""}
-          <a class="st-textlink" href="${aaveUrl(chain)}" target="_blank" rel="noopener">Aave${icon("external", 12)}</a>
-        </div>`;
-      d.querySelector<HTMLButtonElement>("[data-x]")!.onclick = () => d.close();
-      d.querySelector<HTMLButtonElement>("[data-go]")!.onclick = () => {
-        d.close();
-        left.querySelector<HTMLButtonElement>(`[data-pos="${p.id}"]`)?.click();
-      };
+    // the frame paints once, at once (the tiles stand ready with dashes and a READING lamp); only the
+    // figures change when the chain answers, each flipping in
+    const tiles = (v: { coll: string; debt: string; hf: number | null; fall: number | null; eth: string } | null) => `<div class="st-bw-tiles st-bw-peektiles${v ? " is-read" : ""}">
+        <div class="st-bw-tile"><span class="st-label">COLLATERAL</span><strong>${v ? v.coll : "—"}</strong></div>
+        <div class="st-bw-tile"><span class="st-label">DEBT</span><strong>${v ? v.debt : "—"}</strong></div>
+        <div class="st-bw-tile st-bw-tile--hf is-${hfBand(v?.hf ?? null)}"><span class="st-label">HEALTH</span><strong>${v && v.hf !== null ? v.hf.toFixed(2) : "—"}</strong><small>${!v ? "&nbsp;" : v.hf === null ? "no debt" : v.fall !== null ? `ETH can fall ${v.fall.toFixed(1)}%` : ""}</small></div>
+        <div class="st-bw-tile"><span class="st-label">ETH FOR GAS</span><strong>${v ? v.eth : "—"}</strong></div>
+      </div>`;
+    d.innerHTML = `<div class="st-bw-fundhead"><div class="st-label">POSITION #${p.id} · ${esc((c?.name ?? "").toUpperCase())}</div><button class="st-icon-btn" data-x aria-label="Close">${icon("close", 16)}</button></div>
+      <p class="st-mono st-bw-addr">${esc(p.evm_address)}</p>
+      <div data-peekbody>${tiles(null)}<p class="st-bw-reading"><span class="st-bw-lamp" aria-hidden="true"></span>READING ${esc((c?.name ?? "the chain").toUpperCase())}</p></div>
+      <div class="st-bw-peekacts">
+        <button class="st-bw-btn st-cut" data-go>OPEN THIS POSITION</button>
+        ${rid !== null ? `<a class="st-bw-btn st-bw-btn--ghost st-cut" href="${rescueWatchHref(net, BORROW_NET[net].contract, rid, p.active_auction !== null ? "auction" : "open")}">WATCH RESCUE #${rid}</a>` : ""}
+        ${c?.explorer ? `<a class="st-textlink" href="https://${c.explorer.host}/address/${p.evm_address}" target="_blank" rel="noopener">${esc(c.explorer.label)}${icon("external", 12)}</a>` : ""}
+        <a class="st-textlink" href="${aaveUrl(chain)}" target="_blank" rel="noopener">Aave${icon("external", 12)}</a>
+      </div>`;
+    d.querySelector<HTMLButtonElement>("[data-x]")!.onclick = () => d.close();
+    d.querySelector<HTMLButtonElement>("[data-go]")!.onclick = () => {
+      d.close();
+      left.querySelector<HTMLButtonElement>(`[data-pos="${p.id}"]`)?.click();
     };
-    paint(`<p class="st-bw-quiet">Reading the position from ${esc(c?.name ?? "the chain")}…</p>`);
+    const body = (html: string) => {
+      const b = d.querySelector<HTMLElement>("[data-peekbody]");
+      if (b) b.innerHTML = html;
+    };
     d.addEventListener("close", () => d.parentNode?.removeChild(d));
     dialogBehaviour(d, () => d.close());
     document.body.appendChild(d);
     d.showModal();
-    void Promise.all([accountData(chain, m.pool, p.evm_address), nativeBalance(chain, p.evm_address)]).then(
-      ([a, eth]) => {
-        if (!d.open) return;
-        const hf = a.debtBase === 0n ? null : Number(a.hfWad) / 1e18;
-        const fall = hf ? (1 - 1 / hf) * 100 : null;
-        paint(`<div class="st-bw-tiles st-bw-peektiles">
-            <div class="st-bw-tile"><span class="st-label">COLLATERAL</span><strong>$${(Number(a.collateralBase) / 1e8).toFixed(2)}</strong></div>
-            <div class="st-bw-tile"><span class="st-label">DEBT</span><strong>$${(Number(a.debtBase) / 1e8).toFixed(2)}</strong></div>
-            <div class="st-bw-tile st-bw-tile--hf is-${hfBand(hf)}"><span class="st-label">HEALTH</span><strong>${hf === null ? "—" : hf.toFixed(2)}</strong><small>${hf === null ? "no debt" : fall !== null ? `ETH can fall ${fall.toFixed(1)}%` : ""}</small></div>
-            <div class="st-bw-tile"><span class="st-label">ETH FOR GAS</span><strong>${fmt(eth, 18, 4)}</strong></div>
-          </div>
-          ${p.active_auction !== null ? `<p class="st-bw-alert is-exposure">Rescue auction #${p.active_auction} is open: stewards are bidding to top it up.</p>` : p.open_rescues.length ? `<p class="st-bw-alert is-exposure">A claim is open on rescue #${p.open_rescues[0]}: withdrawals wait for the buy-back.</p>` : `<p class="st-bw-quiet">No rescue open. Read at ${new Date().toLocaleTimeString()}.</p>`}`);
-      },
-      () => d.open && paint(`<p class="st-bw-quiet">${esc(c?.name ?? "The chain")} didn't answer. Open the position to keep trying.</p>`),
+    // read after the dialog's first frame, so it is on screen before any network work starts
+    requestAnimationFrame(() =>
+      void Promise.all([accountData(chain, m.pool, p.evm_address), nativeBalance(chain, p.evm_address)]).then(
+        ([a, eth]) => {
+          if (!d.open) return;
+          const hf = a.debtBase === 0n ? null : Number(a.hfWad) / 1e18;
+          body(`${tiles({ coll: `$${(Number(a.collateralBase) / 1e8).toFixed(2)}`, debt: `$${(Number(a.debtBase) / 1e8).toFixed(2)}`, hf, fall: hf ? (1 - 1 / hf) * 100 : null, eth: fmt(eth, 18, 4) })}
+            ${p.active_auction !== null ? `<p class="st-bw-alert is-exposure">Rescue auction #${p.active_auction} is open: stewards are bidding to top it up.</p>` : p.open_rescues.length ? `<p class="st-bw-alert is-exposure">A claim is open on rescue #${p.open_rescues[0]}: withdrawals wait for the buy-back.</p>` : `<p class="st-bw-quiet">No rescue open. Read at ${new Date().toLocaleTimeString()}.</p>`}`);
+        },
+        () => d.open && body(`${tiles(null)}<p class="st-bw-quiet">${esc(c?.name ?? "The chain")} didn't answer. Open the position to keep trying.</p>`),
+      ),
     );
+  }
+
+  /** One button per chain. A chain with several markets (Sepolia: LINK/DAI, WBTC/DAI, WETH/USDC) shows
+   *  them underneath once it is picked. Picking a chain opens the market of your newest position there,
+   *  else its first market. */
+  function chainPicker(ms: NonNullable<typeof markets>): string {
+    const chains = [...new Set(ms.map((m) => m.chain_id))];
+    const cur = ms.find((m) => m.id === marketId)?.chain_id;
+    const fam = (k?: string) => (k === "base" || k === "base-sepolia" ? "base" : k === "arbitrum" || k === "arbitrum-sepolia" ? "arbitrum" : "ethereum");
+    const pair = (m: Market) => `${knownSymbol(m.collateral) ?? "?"} / ${knownSymbol(m.debt) ?? "?"}`;
+    const btns = chains.map((id) => {
+      const ch = chainById(id);
+      const here = ms.filter((m) => m.chain_id === id);
+      const mineHere = (positions ?? []).filter((p) => here.some((m) => m.id === p.market_id)).sort((a, b) => b.id - a.id)[0];
+      const go = mineHere?.market_id ?? here[0].id;
+      const on = id === cur;
+      return `<button class="st-bw-chain st-bw-chain--${fam(ch?.key)}${on ? " is-on" : ""}" data-market="${on ? marketId : go}" aria-pressed="${on}">${icon((ch?.icon ?? "ethereum") as IconName, 16)}<span>${esc(ch?.name ?? `chain ${id}`)}</span>${here.length > 1 ? `<small class="st-bw-chain-n">${here.length} markets</small>` : ""}</button>`;
+    });
+    const sub = ms.filter((m) => m.chain_id === cur);
+    return `<div class="st-bw-chains">${btns.join("")}</div>${
+      sub.length > 1
+        ? `<div class="st-bw-markets" role="group" aria-label="${esc(chainById(cur!)?.name ?? "")} markets"><span class="st-label">MARKET</span>${sub.map((m) => `<button class="st-bw-market" data-market="${m.id}" aria-pressed="${m.id === marketId}">${m.id === marketId ? icon("check", 12) : ""}${esc(pair(m))}</button>`).join("")}</div>`
+        : ""
+    }`;
   }
 
   /** One history line. A rescue is bold and opens where it can be watched (its story, or the live board). */

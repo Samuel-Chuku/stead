@@ -197,3 +197,13 @@ body {
 
 h1, h2, h3 { font-family: var(--st-font-head); font-weight: 700; letter-spacing: var(--st-tracking-head); margin: 0; }
 button { font-family: var(--st-font-head); }
+
+/* opening a dialog: it unrolls from the top in hard steps, like a panel powering on (not a fade);
+   the backdrop dims in three steps. Everything here is off under reduced motion. */
+@keyframes st-unroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes st-dim { from { opacity: 0; } to { opacity: 1; } }
+dialog[open].st-bw-dialog, dialog[open].st-picker { animation: st-unroll 180ms steps(6, end) both; }
+dialog[open].st-bw-dialog::backdrop, dialog[open].st-picker::backdrop { animation: st-dim 140ms steps(3, end) both; }
+@media (prefers-reduced-motion: reduce) {
+  dialog[open].st-bw-dialog, dialog[open].st-picker, dialog[open].st-bw-dialog::backdrop, dialog[open].st-picker::backdrop { animation: none; }
+}

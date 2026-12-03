@@ -21,9 +21,12 @@ export interface Asset {
   /** 1Click asset id. On a testnet: the mainnet id it is priced as (dry quotes only; nothing moves). */
   oneClick: string;
   testnet: boolean;
+  /** Testnets only: the asset's id on Tidepool, a community-run NEAR Intents testnet (1Click-compatible),
+   *  where it has a route there. Checked live 2026-12-03 against Tidepool's token list. */
+  tidepool?: string;
 }
 
-const a = (chain: TreasuryChain, symbol: Sym, kind: Asset["kind"], token: string | undefined, decimals: number, oneClick: string, testnet = false): Asset => ({ key: `${chain}:${symbol}`, chain, symbol, kind, token, decimals, oneClick, testnet });
+const a = (chain: TreasuryChain, symbol: Sym, kind: Asset["kind"], token: string | undefined, decimals: number, oneClick: string, testnet = false, tidepool?: string): Asset => ({ key: `${chain}:${symbol}`, chain, symbol, kind, token, decimals, oneClick, testnet, ...(tidepool ? { tidepool } : {}) });
 
 /** Mainnet: the tokens a steward holds and moves (1Click ids from its token list, 2026-11-28). */
 export const MAINNET_ASSETS: readonly Asset[] = [
@@ -45,13 +48,13 @@ export const MAINNET_ASSETS: readonly Asset[] = [
  *  as their mainnet twins in dry quotes. NEAR Intents has no testnet: nothing on a testnet is ever moved
  *  through it. */
 export const TESTNET_ASSETS: readonly Asset[] = [
-  a("sepolia", "ETH", "native", undefined, 18, "nep141:eth.omft.near", true),
+  a("sepolia", "ETH", "native", undefined, 18, "nep141:eth.omft.near", true, "nep141:eth.tp-omft.testnet"),
   a("sepolia", "WETH", "erc20", "0xc558dbdd856501fcd9aaf1e62eae57a9f0629a3c", 18, "nep141:eth-0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2.omft.near", true),
   a("sepolia", "USDC", "erc20", "0x94a9d9ac8a22534e3faca9f4e7f2e2cf85d5e4c8", 6, "nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near", true),
-  a("base-sepolia", "ETH", "native", undefined, 18, "nep141:base.omft.near", true),
+  a("base-sepolia", "ETH", "native", undefined, 18, "nep141:base.omft.near", true, "nep141:base.tp-omft.testnet"),
   a("base-sepolia", "WETH", "erc20", "0x4200000000000000000000000000000000000006", 18, "nep141:base-0x4200000000000000000000000000000000000006.omft.near", true),
   a("base-sepolia", "USDC", "erc20", "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f", 6, "nep141:base-0x833589fcd6edb6e08f4c7c32d4f71b54bda02913.omft.near", true),
-  a("arbitrum-sepolia", "ETH", "native", undefined, 18, "nep141:arb.omft.near", true),
+  a("arbitrum-sepolia", "ETH", "native", undefined, 18, "nep141:arb.omft.near", true, "nep141:arb.tp-omft.testnet"),
   a("arbitrum-sepolia", "WETH", "erc20", "0x1df462e2712496373a347f8ad10802a5e95f053d", 18, "nep141:arb-0x82af49447d8a07e3bd95bd0d56f35241523fbab1.omft.near", true),
   a("arbitrum-sepolia", "USDC", "erc20", "0x75faf114eafb1bdbe2f0316df893fd58ce46aa4d", 6, "nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near", true),
 ];

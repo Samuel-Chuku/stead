@@ -9,6 +9,11 @@ import { DEMO_LABEL, log } from "../src/log.js";
 import { view, viewReport } from "../src/near.js";
 import { chainContext } from "../src/chain.js";
 import { MultiKeeper, listMarkets, selectMarkets } from "../src/multikeeper.js";
+import { describeOutcome, rebalancerFor } from "../src/rebalanceio.js";
+import { treasuryChainOf } from "../src/treasuryio.js";
+import { TIDEPOOL_LABEL } from "../src/venue.js";
+import type { Rebalancer } from "../src/rebalance.js";
+import type { TreasuryChain } from "../src/treasury.js";
 
 // the strategy: the first argument, or STEWARD_STRATEGY (a swarm steward's .env names it)
 const name = (process.argv[2] ?? setting("STEWARD_STRATEGY")) as StewardName;
@@ -75,6 +80,12 @@ if (!markets) {
   }
   let refreshedAt = Date.now(), statsAt = Date.now(), testEthAt = 0;
   const first = () => [...stewards.values()][0];
+  // between rescues, keep ETH on every chain it serves (testnet, through Tidepool; off unless set)
+  let rebalancer: Rebalancer | null = null;
+  if (first()) {
+    const chains = [...new Set([...stewards.values()].map((s) => treasuryChainOf(s.x.evm)).filter((c): c is TreasuryChain => !!c))];
+    rebalancer = rebalancerFor(name, first()!.account, first()!.evm.address, chains);
+  }
   const report = reporter(name, first()?.account ?? "", () => ({ strategy: name, settings: { ...(first()?.settings ?? {}) }, markets: [...stewards.keys()] }));
   while (running) {
     if (first()) {
@@ -99,6 +110,14 @@ if (!markets) {
       statsAt = Date.now();
     }
     const busy = [...stewards.values()].some((s) => s.isBusy);
+    if (rebalancer)
+      void rebalancer
+        .maybe(Date.now(), busy)
+        .then((o) => {
+          const line = describeOutcome(o, TIDEPOOL_LABEL);
+          if (line) log(name, line);
+        })
+        .catch((e) => log(name, `rebalance: ${(e as Error).message.split("\n")[0].slice(0, 160)}`));
     await new Promise((r) => setTimeout(r, busy ? busyMs : idleMs));
   }
 }

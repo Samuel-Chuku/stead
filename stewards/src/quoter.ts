@@ -2,6 +2,7 @@
 // for an exact amount out. Dry quotes (nothing is deposited) for planning; the mover asks a live one just
 // before it sends. Quotes are cached 30 s; each has a 15 s timeout; a failed one means "no route now".
 import type { Asset } from "./treasury.js";
+import type { Venue } from "./venue.js";
 
 export const ONECLICK = process.env.ONECLICK_API || "https://1click.chaindefuser.com/v0";
 
@@ -27,22 +28,28 @@ export interface QuoteRequest {
   recipient: string; // the steward's own home (EVM) or NEAR account
   refundTo: string; // the steward's own address on the source side
   live?: boolean; // false: dry (nothing can be deposited)
+  /** Where to ask (default: 1Click with the mainnet ids). */
+  venue?: Venue;
 }
 
 const cache = new Map<string, { at: number; r: QuoteResult }>();
 const CACHE_MS = 30_000;
 
 export async function quote(req: QuoteRequest, fetchFn: typeof fetch = fetch, now = Date.now()): Promise<QuoteResult> {
-  const key = `${req.from.oneClick}|${req.to.oneClick}|${req.amountOut}|${req.recipient}|${req.refundTo}|${req.live ? "live" : "dry"}`;
+  const api = req.venue?.api ?? ONECLICK;
+  const fromId = req.venue ? req.venue.idOf(req.from) : req.from.oneClick;
+  const toId = req.venue ? req.venue.idOf(req.to) : req.to.oneClick;
+  if (!fromId || !toId) return { ok: false, why: `no route on ${req.venue?.label ?? "1Click"} for ${!fromId ? req.from.key : req.to.key}` };
+  const key = `${api}|${fromId}|${toId}|${req.amountOut}|${req.recipient}|${req.refundTo}|${req.live ? "live" : "dry"}`;
   const hit = cache.get(key);
   if (!req.live && hit && now - hit.at < CACHE_MS) return hit.r;
   const body = {
     dry: !req.live,
     swapType: "EXACT_OUTPUT",
     slippageTolerance: 100,
-    originAsset: req.from.oneClick,
+    originAsset: fromId,
     depositType: "ORIGIN_CHAIN",
-    destinationAsset: req.to.oneClick,
+    destinationAsset: toId,
     amount: req.amountOut.toString(),
     refundTo: req.refundTo.toLowerCase(),
     refundType: "ORIGIN_CHAIN",
@@ -52,9 +59,9 @@ export async function quote(req: QuoteRequest, fetchFn: typeof fetch = fetch, no
   };
   let r: QuoteResult;
   try {
-    const res = await fetchFn(`${ONECLICK}/quote`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
+    const res = await fetchFn(`${api}/quote`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
     const j = (await res.json()) as { quote?: Record<string, string | number>; message?: string };
-    if (!res.ok || !j.quote) r = { ok: false, why: `1Click ${res.status}: ${j.message ?? "no quote"}` };
+    if (!res.ok || !j.quote) r = { ok: false, why: `${req.venue?.label ?? "1Click"} ${res.status}: ${j.message ?? "no quote"}` };
     else {
       const q = j.quote;
       const inUsd = Number(q.amountInUsd), outUsd = Number(q.amountOutUsd);
@@ -75,7 +82,7 @@ export async function quote(req: QuoteRequest, fetchFn: typeof fetch = fetch, no
       };
     }
   } catch (e) {
-    r = { ok: false, why: `1Click unreachable: ${(e as Error).message.slice(0, 80)}` };
+    r = { ok: false, why: `${req.venue?.label ?? "1Click"} unreachable: ${(e as Error).message.slice(0, 80)}` };
   }
   if (!req.live) cache.set(key, { at: now, r });
   return r;

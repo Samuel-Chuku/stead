@@ -223,3 +223,23 @@ button.st-bw-hbalrow:hover { outline: 2px solid var(--st-ink); outline-offset: -
 .st-bw-hist .st-bw-histlist li > a.st-bw-watch { grid-area: link; --fill: var(--st-ink); color: var(--st-panel); font: 600 11px/1 var(--st-font-head); letter-spacing: var(--st-tracking-label); padding: 8px 14px; text-decoration: none; min-height: 32px; display: inline-flex; align-items: center; }
 .st-bw-hist .st-bw-histlist li.is-rescue > a.st-bw-histrescue { font-size: 15px; font-family: var(--st-font-head); white-space: normal; line-height: 1.35; }
 .st-bw-hist .st-bw-histlist li.is-rescue > a.st-bw-watch { justify-self: end; }
+
+/* one button per chain; a chain with several markets lists them underneath once picked */
+.st-bw-chain-n { font: 500 11px var(--st-font-head); opacity: .8; }
+.st-bw-markets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 4px; padding-left: 12px; border-left: 1.5px solid var(--st-ink); animation: st-rise 160ms steps(4, end) both; }
+.st-bw-markets .st-label { width: 100%; }
+.st-bw-market { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: var(--st-border); border-radius: 0; background: var(--st-panel); color: var(--st-ink); font: 600 13px var(--st-font-head); cursor: pointer; }
+.st-bw-market:hover { background: var(--st-inset); }
+.st-bw-market[aria-pressed="true"] { background: var(--st-ink); color: var(--st-panel); }
+.st-bw-market:focus-visible { outline: 2px solid var(--st-ink); outline-offset: 2px; }
+
+/* peek: the READING lamp while the chain answers; the figures flip in when it does */
+.st-bw-reading { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font: 600 11px var(--st-font-head); letter-spacing: var(--st-tracking-label); color: var(--st-quiet); }
+.st-bw-lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--st-ink); animation: st-blink 1.2s steps(2, jump-none) infinite; }
+.st-bw-peektiles strong { display: inline-block; }
+.st-bw-peektiles.is-read strong { animation: st-flip 240ms steps(5, end) both; }
+.st-bw-peektiles.is-read .st-bw-tile:nth-child(2) strong { animation-delay: 40ms; }
+.st-bw-peektiles.is-read .st-bw-tile:nth-child(3) strong { animation-delay: 80ms; }
+.st-bw-peektiles.is-read .st-bw-tile:nth-child(4) strong { animation-delay: 120ms; }
+[data-peekbody] { min-height: 196px; }
+@media (prefers-reduced-motion: reduce) { .st-bw-lamp, .st-bw-peektiles.is-read strong, .st-bw-markets { animation: none; } }

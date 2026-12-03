@@ -41,8 +41,22 @@ export const PRESETS: { id: Preset; label: string }[] = [
   { id: "settled", label: "SETTLED" },
   { id: "arbitrum", label: "ON ARBITRUM" },
 ];
-export type PickerState = { preset: Preset; chain: string | null; incomplete: boolean };
-export const PICKER_START: PickerState = { preset: "biggest", chain: null, incomplete: false };
+export type PickNet = "mainnet" | "testnet";
+/** Nothing picked shows every recording. A network narrows to it; its chains narrow further (any number of them). */
+export type PickerState = { preset: Preset; nets: PickNet[]; chains: string[]; incomplete: boolean };
+export const PICKER_START: PickerState = { preset: "biggest", nets: [], chains: [], incomplete: false };
+export const NET_CHAINS: Record<PickNet, string[]> = { mainnet: ["ethereum", "base", "arbitrum"], testnet: ["sepolia", "base-sepolia", "arbitrum-sepolia"] };
+export const netOf = (r: Pickable): PickNet => (realFunds(r) ? "mainnet" : "testnet");
+
+/** Pick or unpick a network. Picking the second one means "everything": both clear and every rescue shows.
+ *  Unpicking a network drops its chains. */
+export function toggleNet(st: PickerState, n: PickNet): PickerState {
+  const nets = st.nets.includes(n) ? st.nets.filter((x) => x !== n) : [...st.nets, n];
+  if (nets.length === 2) return { ...st, nets: [], chains: [] };
+  return { ...st, nets, chains: st.chains.filter((c) => nets.some((x) => NET_CHAINS[x].includes(c))) };
+}
+/** Pick or unpick one chain of the picked network. */
+export const toggleChain = (st: PickerState, c: string): PickerState => ({ ...st, chains: st.chains.includes(c) ? st.chains.filter((x) => x !== c) : [...st.chains, c] });
 
 /** Real funds before testnets; then by size, newest first on a tie. */
 const bySize = (a: Pickable, b: Pickable) => Number(realFunds(b)) - Number(realFunds(a)) || (b.topupUsd ?? -1) - (a.topupUsd ?? -1) || (b.openedAtMs ?? 0) - (a.openedAtMs ?? 0);
@@ -51,17 +65,21 @@ const byDate = (a: Pickable, b: Pickable) => (b.openedAtMs ?? 0) - (a.openedAtMs
 /** The rows the picker lists for its state. */
 export function pickerRows<T extends Pickable>(list: T[], st: PickerState): T[] {
   let rows = list.filter((r) => st.incomplete || completed(r));
-  if (st.chain) rows = rows.filter((r) => recordingChain(r) === st.chain);
+  if (st.chains.length) rows = rows.filter((r) => st.chains.includes(recordingChain(r)));
+  else if (st.nets.length === 1) rows = rows.filter((r) => netOf(r) === st.nets[0]);
   if (st.preset === "pooled") rows = rows.filter((r) => (r.stewards?.length ?? 0) > 1);
   if (st.preset === "settled") rows = rows.filter((r) => r.outcome === "settled");
   if (st.preset === "arbitrum") rows = rows.filter((r) => family(recordingChain(r)) === "arbitrum");
   return [...rows].sort(st.preset === "latest" ? byDate : bySize);
 }
 
-/** How many rescues each chain has under the picker's other filters (the chain buttons' counts). */
+/** How many rescues each chain and each network has under the picker's other filters (the buttons' counts). */
 export function chainCounts(list: Pickable[], st: PickerState): Map<string, number> {
   const m = new Map<string, number>();
-  for (const r of pickerRows(list, { ...st, chain: null })) m.set(recordingChain(r), (m.get(recordingChain(r)) ?? 0) + 1);
+  for (const r of pickerRows(list, { ...st, nets: [], chains: [] })) {
+    m.set(recordingChain(r), (m.get(recordingChain(r)) ?? 0) + 1);
+    m.set(netOf(r), (m.get(netOf(r)) ?? 0) + 1);
+  }
   return m;
 }
 

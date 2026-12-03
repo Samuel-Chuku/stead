@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { biggestRescue, chainCounts, nextRescue, PICKER_START, pickerRows } from "../../web/src/board/controls.js";
+import { biggestRescue, chainCounts, nextRescue, PICKER_START, pickerRows, toggleChain, toggleNet } from "../../web/src/board/controls.js";
 import { summarizeRecording } from "../src/recsummary.js";
 
 type R = { id: string; net: "mainnet" | "testnet"; chain: string; outcome: string; topupUsd: number | null; openedAtMs: number; stewards: string[] };
@@ -45,11 +45,27 @@ describe("the picker's rows", () => {
   });
   it("ON ARBITRUM keeps Arbitrum and Arbitrum Sepolia; a chain button keeps just that chain", () => {
     expect(pickerRows(LIST, { ...PICKER_START, preset: "arbitrum" }).map((x) => x.id)).toEqual(["m90", "t14"]);
-    expect(pickerRows(LIST, { ...PICKER_START, chain: "base" }).map((x) => x.id)).toEqual(["m89", "m84"]);
+    expect(pickerRows(LIST, { ...PICKER_START, nets: ["mainnet"], chains: ["base"] }).map((x) => x.id)).toEqual(["m89", "m84"]);
+  });
+  it("a network keeps its rescues; its chains narrow further, several at once", () => {
+    const main = toggleNet(PICKER_START, "mainnet");
+    expect(pickerRows(LIST, main).map((x) => x.id)).toEqual(["m89", "m84", "m90", "m78"]);
+    expect(pickerRows(LIST, toggleNet(PICKER_START, "testnet")).map((x) => x.id)).toEqual(["t8", "t14"]);
+    const two = toggleChain(toggleChain(main, "base"), "arbitrum");
+    expect(pickerRows(LIST, two).map((x) => x.id)).toEqual(["m89", "m84", "m90"]);
+    expect(pickerRows(LIST, toggleChain(two, "base")).map((x) => x.id)).toEqual(["m90"]);
+  });
+  it("picking the second network clears both and shows everything; unpicking a network drops its chains", () => {
+    const both = toggleNet(toggleNet(PICKER_START, "mainnet"), "testnet");
+    expect([both.nets, both.chains]).toEqual([[], []]);
+    expect(pickerRows(LIST, both)).toEqual(pickerRows(LIST, PICKER_START));
+    const off = toggleNet(toggleChain(toggleNet(PICKER_START, "mainnet"), "base"), "mainnet");
+    expect([off.nets, off.chains]).toEqual([[], []]);
   });
   it("counts each chain under the other filters", () => {
     const c = chainCounts(LIST, PICKER_START);
     expect([c.get("base"), c.get("arbitrum"), c.get("ethereum"), c.get("sepolia")]).toEqual([2, 1, 1, 1]);
+    expect([c.get("mainnet"), c.get("testnet")]).toEqual([4, 2]);
   });
 });
 

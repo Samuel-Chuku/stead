@@ -1,22 +1,25 @@
 // Moving a steward's own money through NEAR Intents (1Click), one source at a time. The guard checks
 // every move before anything is sent; a move log keyed by the caller's idempotency key makes sure a move
 // that deposited is never deposited again (it is only waited on). Recipients are only the steward's own
-// home (EVM) or its own NEAR account; refunds go back to its own address on the source side. Mainnet only:
-// NEAR Intents has no testnet.
+// home (EVM) or its own NEAR account; refunds go back to its own address on the source side. Mainnet
+// moves go to 1Click. Testnet moves go only to Tidepool (a community-run NEAR Intents testnet), only for
+// native ETH, and never above its 0.006 ETH per-swap cap; without that venue nothing moves on testnet.
 import type { Address } from "viem";
 import { GAS_RESERVE, assetByKey, type Asset, type AssetKey } from "./treasury.js";
 import type { Quote, QuoteRequest, QuoteResult } from "./quoter.js";
 import type { Timings } from "./timings.js";
+import { TIDEPOOL_NATIVE_CAP, type VenueName } from "./venue.js";
 
 export interface Limits {
   maxUsdPerMove: number;
   maxUsdPerDay: number;
   maxCostBps: number;
 }
-/** First runs: $25 a move, $100 a day, 300 bps; env overrides. */
-export const limitsFromEnv = (): Limits => ({
-  maxUsdPerMove: Number(process.env.STEWARD_MOVE_MAX_USD ?? 25),
-  maxUsdPerDay: Number(process.env.STEWARD_MOVE_DAILY_USD ?? 100),
+/** First runs: $25 a move, $100 a day, 300 bps; env overrides. Testnet (priced at Tidepool's test
+ *  prices): $12 a move, $50 a day, about 0.008 and 0.03 ETH. */
+export const limitsFromEnv = (network: "mainnet" | "testnet" = "mainnet"): Limits => ({
+  maxUsdPerMove: Number(process.env.STEWARD_MOVE_MAX_USD ?? (network === "mainnet" ? 25 : 12)),
+  maxUsdPerDay: Number(process.env.STEWARD_MOVE_DAILY_USD ?? (network === "mainnet" ? 100 : 50)),
   maxCostBps: Number(process.env.STEWARD_MOVE_MAX_BPS ?? 300),
 });
 
@@ -64,19 +67,29 @@ export interface MoveDeps {
   submit(depositAddress: string, txHash: string): Promise<void>;
   status(depositAddress: string): Promise<{ status: string; txs: string[] }>;
   held(asset: AssetKey): Promise<bigint>;
-  log: { get(key: string): MoveRecord | undefined; put(r: MoveRecord): void };
+  log: { get(key: string): MoveRecord | undefined; put(r: MoveRecord): void; all?(): MoveRecord[] };
   spentTodayUsd(): number;
   addSpentUsd(usd: number): void;
   sleep(ms: number): Promise<void>;
   now(): number;
   network: "mainnet" | "testnet";
+  /** Where the moves go: 1Click on mainnet; on testnet Tidepool, or none (nothing moves). */
+  venue?: VenueName | null;
 }
 
+const NO_TESTNET_VENUE = "NEAR Intents has no official testnet: testnet moves go only through Tidepool (STEWARD_INTENTS_VENUE=tidepool)";
+/** The venue a move may use on a network: mainnet only 1Click; testnet only Tidepool. */
+const venueOk = (network: "mainnet" | "testnet", venue: VenueName | null | undefined) => (network === "mainnet" ? (venue ?? "1click") === "1click" : venue === "tidepool");
+
 /** Why a move may not be sent (null: allowed). Pure. */
-export function guard(req: MoveRequest, q: Quote, who: Who, limits: Limits, spentToday: number, network: "mainnet" | "testnet", held: bigint): string | null {
-  if (network !== "mainnet") return "NEAR Intents has no testnet: nothing moves on testnet";
-  const from = assetByKey(req.from, "mainnet"), to = assetByKey(req.to, "mainnet");
+export function guard(req: MoveRequest, q: Quote, who: Who, limits: Limits, spentToday: number, network: "mainnet" | "testnet", held: bigint, venue?: VenueName | null): string | null {
+  if (!venueOk(network, venue)) return network === "mainnet" ? "mainnet moves go only through 1Click" : NO_TESTNET_VENUE;
+  const from = assetByKey(req.from, network), to = assetByKey(req.to, network);
   if (!from || !to) return `not in the token set: ${!from ? req.from : req.to}`;
+  if (network === "testnet") {
+    if (from.kind !== "native" || to.kind !== "native") return "testnet moves are native ETH only";
+    if (q.amountIn > TIDEPOOL_NATIVE_CAP) return `${q.amountIn} is above Tidepool's 0.006 ETH per-swap cap`;
+  }
   if (q.from !== req.from || q.to !== req.to) return "the quote is for another pair";
   if (q.amountOut < req.amountOut) return "the quote delivers less than asked";
   if (q.costBps > limits.maxCostBps) return `costs ${q.costBps.toFixed(0)} bps, above ${limits.maxCostBps}`;
@@ -94,7 +107,7 @@ export const ownOn = (a: Asset, who: Who) => (a.chain === "near" ? who.near : wh
 
 /** One move: quote live, check, (unwrap,) deposit, wait for delivery. Never deposits twice for one key. */
 export async function executeMove(req: MoveRequest, who: Who, deps: MoveDeps, limits: Limits, t?: Timings): Promise<MoveRecord> {
-  const from = assetByKey(req.from, "mainnet"), to = assetByKey(req.to, "mainnet");
+  const from = assetByKey(req.from, deps.network), to = assetByKey(req.to, deps.network);
   const base = { key: req.key, from: req.from, to: req.to, amountOut: req.amountOut.toString() };
   const stamp = () => new Date(deps.now()).toISOString();
   const prior = deps.log.get(req.key);
@@ -109,8 +122,8 @@ export async function executeMove(req: MoveRequest, who: Who, deps: MoveDeps, li
     deps.log.put(r);
     return r;
   } else {
-    if (deps.network !== "mainnet") {
-      const r: MoveRecord = { ...base, at: stamp(), state: "refused", note: "NEAR Intents has no testnet: nothing moves on testnet" };
+    if (!venueOk(deps.network, deps.venue)) {
+      const r: MoveRecord = { ...base, at: stamp(), state: "refused", note: deps.network === "mainnet" ? "mainnet moves go only through 1Click" : NO_TESTNET_VENUE };
       deps.log.put(r);
       return r;
     }
@@ -141,7 +154,7 @@ export async function executeMove(req: MoveRequest, who: Who, deps: MoveDeps, li
       return r;
     }
     const q = qr.quote;
-    const why = guard(req, q, who, limits, deps.spentTodayUsd(), deps.network, await deps.held(req.from));
+    const why = guard(req, q, who, limits, deps.spentTodayUsd(), deps.network, await deps.held(req.from), deps.venue);
     if (why) {
       const r: MoveRecord = { ...base, at: stamp(), state: "refused", amountIn: q.amountIn.toString(), usd: q.amountInUsd, costBps: q.costBps, note: why };
       deps.log.put(r);
