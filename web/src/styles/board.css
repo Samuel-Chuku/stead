@@ -677,3 +677,10 @@
 .st-demo-chainbtn[aria-pressed="true"] { background: var(--st-inset); outline: 2px solid var(--st-ink); outline-offset: -4px; }
 .st-demo-chainpair { font: 600 11px var(--st-font-head); letter-spacing: .06em; color: var(--st-quiet); }
 .st-demo-slow { margin: 6px 0 0; padding: 8px 10px; border: var(--st-border); background: var(--st-inset); font-size: 13px; line-height: 1.5; }
+
+/* the WATCH button reads as a switch: an ink CHANGE key at its end; hover and focus darken the panel */
+.st-annunciator .st-watch-btn { padding-right: 0; gap: 10px; max-width: 360px; }
+.st-watch-btn .st-watch-change { display: inline-flex; align-items: center; gap: 6px; align-self: stretch; padding: 0 16px 0 10px; background: var(--st-ink); color: var(--st-panel); font: 600 11px/1 var(--st-font-head); letter-spacing: var(--st-tracking-label); flex-shrink: 0; }
+.st-watch-btn:hover, .st-watch-btn:focus-visible { --fill: var(--st-panel); }
+.st-watch-btn:hover .st-watch-change { padding-left: 12px; }
+@media (max-width: 640px) { .st-annunciator .st-watch-btn { max-width: none; } }

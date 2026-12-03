@@ -5,8 +5,18 @@ import { formatUnits, type Address } from "viem";
 import { chainByKey, knownSymbol, type ChainKey } from "../../../stewards/src/chains";
 import type { Net } from "./logic";
 import { steadView } from "./net";
+import { BORROW_NET } from "./logic";
 
-export type HistRow = { at: number; text: string; href?: string; hrefLabel?: string; from: "chain" | "contract" | "browser" };
+export type HistRow = { at: number; text: string; href?: string; hrefLabel?: string; from: "chain" | "contract" | "browser"; rescue?: { id: number; running: boolean; watch: string } };
+
+const ENDED = new Set(["bought_back", "settled", "failed"]);
+/** Where to watch a rescue on the board: an ended one replays from the feed's recording; a running
+ *  testnet one is followed live (mainnet rescues are recorded once they end). */
+export function rescueWatchHref(net: Net, contract: string, id: number, state: string): string {
+  if (net === "mainnet") return `?replay=mainnet-${id}#/live`;
+  if (!ENDED.has(state)) return "?live=#/live";
+  return `?replay=${contract === "steadfi.testnet" ? "steadfi" : contract.split(".")[0]}:${id}#/live`;
+}
 
 const BLOCKSCOUT: Partial<Record<ChainKey, string>> = { base: "base.blockscout.com", "base-sepolia": "base-sepolia.blockscout.com", ethereum: "eth.blockscout.com" };
 const METHOD: Record<string, string> = {
@@ -85,7 +95,8 @@ export async function rescueHistory(net: Net, positionId: number): Promise<HistR
     for (const r of page.filter((x) => x.position_id === positionId)) {
       const who = (r.members ?? []).map((m: any) => `${String(m.steward).split(".")[0]} ${m.premium_bps} bps`).join(", ");
       const end = { bought_back: "bought back", settled: "settled", failed: "ended without a top-up", open: "claims open", auction: "auction running", top_up_pending: "top-up pending", settling: "settling" }[String(r.state)] ?? String(r.state);
-      rows.push({ at: Number(BigInt(r.opened_at) / 1_000_000n), text: `Rescue #${r.id}: ${who ? `topped up by ${who}, ` : ""}${end}`, from: "contract" });
+      const state = String(r.state);
+      rows.push({ at: Number(BigInt(r.opened_at) / 1_000_000n), text: `Rescue #${r.id}: ${who ? `topped up by ${who}, ` : ""}${end}`, from: "contract", rescue: { id: Number(r.id), running: !ENDED.has(state), watch: rescueWatchHref(net, BORROW_NET[net].contract, Number(r.id), state) } });
     }
     if (page.length < 50) break;
   }

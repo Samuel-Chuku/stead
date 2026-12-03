@@ -7,7 +7,7 @@ import { chainById, chainByKey, TOKENS, type ChainKey } from "../../../stewards/
 import { tokenMark } from "../own/tokenmarks";
 import { icon, type IconName } from "../icons";
 import { connectNear, nearAccount, onNearAccount, setNearNetwork, nearNetwork, nearCall } from "../wallet/near";
-import { chainHistory, rescueHistory, browserHistory, logStep, type HistRow } from "./history";
+import { chainHistory, rescueHistory, browserHistory, logStep, rescueWatchHref, type HistRow } from "./history";
 import { hfAfterBorrow, maxBorrow, hfAfterWithdraw, maxWithdraw, debtWithMargin, repayPlan, hfAfterRepay } from "./logic";
 import { aTokenOf, debtTokenOf } from "./net";
 import { BORROW_NET, borrowForHf, buybackSend, gasReserveWei, homeTx, payloadOf, signedHomeTx, MIN_BORROW_HF, evmTxLink, minBorrowHf, type Net } from "./logic";
@@ -290,7 +290,7 @@ export function mountBorrow(root: HTMLElement): () => void {
           return `<button class="st-bw-chain st-bw-chain--${ch?.key === "base" || ch?.key === "base-sepolia" ? "base" : ch?.key === "arbitrum" || ch?.key === "arbitrum-sepolia" ? "arbitrum" : "ethereum"}${m.id === marketId ? " is-on" : ""}" data-market="${m.id}" aria-pressed="${m.id === marketId}">${icon((ch?.icon ?? "ethereum") as IconName, 16)}<span>${esc(ch?.name ?? `chain ${m.chain_id}`)}</span></button>`;
         }).join("")}</div>` : `<p class="st-bw-quiet">Reading markets…</p>`}
         <div class="st-label">YOUR AAVE POSITIONS</div>
-        ${positions === null ? `<p class="st-bw-quiet">Reading positions…</p>` : mine.length ? `<ul class="st-bw-plist">${mine.map((p) => `<li><button data-pos="${p.id}" aria-pressed="${p.id === selected}"><span class="st-bw-aave">AAVE</span> #${p.id} <span class="st-mono">${short(p.evm_address)}</span></button></li>`).join("")}</ul>` : `<p class="st-bw-quiet">None on this chain yet.</p>`}
+        ${positions === null ? `<p class="st-bw-quiet">Reading positions…</p>` : mine.length ? `<ul class="st-bw-plist">${mine.map((p) => `<li class="st-bw-prow"><button data-pos="${p.id}" aria-pressed="${p.id === selected}"><span class="st-bw-aave">AAVE</span> #${p.id} <span class="st-mono">${short(p.evm_address)}</span>${p.active_auction !== null ? `<span class="st-bw-pflag">AUCTION</span>` : p.open_rescues.length ? `<span class="st-bw-pflag">CLAIM OPEN</span>` : ""}</button><button class="st-bw-peekbtn st-cut" data-peek="${p.id}" aria-label="Peek at position #${p.id}">PEEK</button></li>`).join("")}</ul>` : `<p class="st-bw-quiet">None on this chain yet.</p>`}
         <button class="st-bw-btn${mine.length ? " st-bw-btn--ghost" : ""} st-cut" data-open ${readOnly() || !markets ? "disabled" : ""}>${mine.length ? "OPEN ANOTHER POSITION" : "OPEN A POSITION"}</button>
       </div>`;
     for (const b of left.querySelectorAll<HTMLButtonElement>("[data-homewallet]")) b.onclick = () => home && account && openHomeWallet({ net, account, home, onDone: () => void quietRefresh() });
@@ -313,8 +313,69 @@ export function mountBorrow(root: HTMLElement): () => void {
         paintRight();
         void readPosition();
       };
+    for (const b of left.querySelectorAll<HTMLButtonElement>("[data-peek]")) b.onclick = () => peekPosition(Number(b.dataset.peek));
     left.querySelector<HTMLButtonElement>("[data-open]")!.onclick = () => openPosition();
   }
+
+  /** A quick look at one position without leaving the one on screen: its Aave figures, its rescue, and
+   *  links to open it here, on the explorer, or to watch its rescue. Read once when opened. */
+  function peekPosition(pid: number) {
+    const p = (positions ?? []).find((x) => x.id === pid);
+    const m = markets?.find((x) => x.id === p?.market_id);
+    if (!p || !m) return;
+    const chain = chainKeyOf(m.chain_id);
+    const c = chainByKey(chain);
+    const rid = p.active_auction ?? p.open_rescues[0] ?? null;
+    const d = document.createElement("dialog");
+    d.className = "st-bw-dialog st-bw-peek";
+    d.setAttribute("aria-label", `Position #${p.id}`);
+    const paint = (body: string) => {
+      d.innerHTML = `<div class="st-bw-fundhead"><div class="st-label">POSITION #${p.id} · ${esc((c?.name ?? "").toUpperCase())}</div><button class="st-icon-btn" data-x aria-label="Close">${icon("close", 16)}</button></div>
+        <p class="st-mono st-bw-addr">${esc(p.evm_address)}</p>
+        ${body}
+        <div class="st-bw-peekacts">
+          <button class="st-bw-btn st-cut" data-go>OPEN THIS POSITION</button>
+          ${rid !== null ? `<a class="st-bw-btn st-bw-btn--ghost st-cut" href="${rescueWatchHref(net, BORROW_NET[net].contract, rid, p.active_auction !== null ? "auction" : "open")}">WATCH RESCUE #${rid}</a>` : ""}
+          ${c?.explorer ? `<a class="st-textlink" href="https://${c.explorer.host}/address/${p.evm_address}" target="_blank" rel="noopener">${esc(c.explorer.label)}${icon("external", 12)}</a>` : ""}
+          <a class="st-textlink" href="${aaveUrl(chain)}" target="_blank" rel="noopener">Aave${icon("external", 12)}</a>
+        </div>`;
+      d.querySelector<HTMLButtonElement>("[data-x]")!.onclick = () => d.close();
+      d.querySelector<HTMLButtonElement>("[data-go]")!.onclick = () => {
+        d.close();
+        left.querySelector<HTMLButtonElement>(`[data-pos="${p.id}"]`)?.click();
+      };
+    };
+    paint(`<p class="st-bw-quiet">Reading the position from ${esc(c?.name ?? "the chain")}…</p>`);
+    d.addEventListener("close", () => d.parentNode?.removeChild(d));
+    dialogBehaviour(d, () => d.close());
+    document.body.appendChild(d);
+    d.showModal();
+    void Promise.all([accountData(chain, m.pool, p.evm_address), nativeBalance(chain, p.evm_address)]).then(
+      ([a, eth]) => {
+        if (!d.open) return;
+        const hf = a.debtBase === 0n ? null : Number(a.hfWad) / 1e18;
+        const fall = hf ? (1 - 1 / hf) * 100 : null;
+        paint(`<div class="st-bw-tiles st-bw-peektiles">
+            <div class="st-bw-tile"><span class="st-label">COLLATERAL</span><strong>$${(Number(a.collateralBase) / 1e8).toFixed(2)}</strong></div>
+            <div class="st-bw-tile"><span class="st-label">DEBT</span><strong>$${(Number(a.debtBase) / 1e8).toFixed(2)}</strong></div>
+            <div class="st-bw-tile st-bw-tile--hf is-${hfBand(hf)}"><span class="st-label">HEALTH</span><strong>${hf === null ? "—" : hf.toFixed(2)}</strong><small>${hf === null ? "no debt" : fall !== null ? `ETH can fall ${fall.toFixed(1)}%` : ""}</small></div>
+            <div class="st-bw-tile"><span class="st-label">ETH FOR GAS</span><strong>${fmt(eth, 18, 4)}</strong></div>
+          </div>
+          ${p.active_auction !== null ? `<p class="st-bw-alert is-exposure">Rescue auction #${p.active_auction} is open: stewards are bidding to top it up.</p>` : p.open_rescues.length ? `<p class="st-bw-alert is-exposure">A claim is open on rescue #${p.open_rescues[0]}: withdrawals wait for the buy-back.</p>` : `<p class="st-bw-quiet">No rescue open. Read at ${new Date().toLocaleTimeString()}.</p>`}`);
+      },
+      () => d.open && paint(`<p class="st-bw-quiet">${esc(c?.name ?? "The chain")} didn't answer. Open the position to keep trying.</p>`),
+    );
+  }
+
+  /** One history line. A rescue is bold and opens where it can be watched (its story, or the live board). */
+  const histRow = (h: HistRow) => {
+    const when = `<time>${h.at ? new Date(h.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}</time>`;
+    if (h.rescue) {
+      const [head, ...rest] = h.text.split(": ");
+      return `<li class="is-rescue">${when}<a class="st-bw-histrescue" href="${h.rescue.watch}" title="${esc(h.text)}"><strong>${esc(head)}</strong>${rest.length ? `: ${esc(rest.join(": "))}` : ""}</a><a class="st-bw-watch st-cut" href="${h.rescue.watch}" aria-label="${h.rescue.running ? "Watch" : "Watch again"}: rescue #${h.rescue.id}">${h.rescue.running ? "WATCH LIVE" : "WATCH"}</a></li>`;
+    }
+    return `<li>${when}<span title="${esc(h.text)}">${esc(h.text)}</span>${h.href ? link(h.href, h.hrefLabel ?? "link") : ""}</li>`;
+  };
 
   // ── right: the Aave position ──
   function paintRight() {
@@ -404,7 +465,7 @@ export function mountBorrow(root: HTMLElement): () => void {
 `;
     root.querySelector<HTMLElement>("[data-histbox]")!.innerHTML = `<div class="st-bw-card st-bw-hist">
       <div class="st-label">HISTORY · POSITION #${p.id}</div>
-      ${hist === null || histFor !== p.id ? `<p class="st-bw-quiet">Reading the history…</p>` : hist.length ? `<ol class="st-bw-histlist">${hist.slice(0, histAll ? 200 : 6).map((h) => `<li><time>${h.at ? new Date(h.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}</time><span title="${esc(h.text)}">${esc(h.text)}</span>${h.href ? link(h.href, h.hrefLabel ?? "link") : ""}</li>`).join("")}</ol>${hist.length > 6 ? `<button class="st-bw-btn st-bw-btn--ghost st-cut" data-histmore>${histAll ? "SHOW LESS" : `SHOW ALL ${hist.length}`}</button>` : ""}` : `<p class="st-bw-quiet">Nothing yet.</p>`}
+      ${hist === null || histFor !== p.id ? `<p class="st-bw-quiet">Reading the history…</p>` : hist.length ? `<ol class="st-bw-histlist">${hist.slice(0, histAll ? 200 : 6).map(histRow).join("")}</ol>${hist.length > 6 ? `<button class="st-bw-btn st-bw-btn--ghost st-cut" data-histmore>${histAll ? "SHOW LESS" : `SHOW ALL ${hist.length}`}</button>` : ""}` : `<p class="st-bw-quiet">Nothing yet.</p>`}
     </div>`;
     root.querySelector<HTMLButtonElement>("[data-histmore]")?.addEventListener("click", () => {
       histAll = !histAll;

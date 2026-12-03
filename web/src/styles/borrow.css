@@ -201,3 +201,25 @@ button.st-bw-hbalrow:hover { outline: 2px solid var(--st-ink); outline-offset: -
 .st-bw-chain--ethereum.is-on { background: var(--st-chain-ethereum); border-color: var(--st-chain-ethereum); color: #fff; }
 .st-bw-chain--base.is-on { background: var(--st-chain-base); border-color: var(--st-chain-base); color: #fff; }
 .st-bw-chain--arbitrum.is-on { background: var(--st-chain-arbitrum); border-color: var(--st-chain-arbitrum-edge); color: #fff; }
+
+/* positions list: the row picks the position; PEEK opens a quick look without leaving the one on screen */
+.st-bw-plist .st-bw-prow { display: flex; gap: 4px; align-items: stretch; }
+.st-bw-plist .st-bw-prow > button[data-pos] { flex: 1; min-width: 0; }
+.st-bw-plist .st-bw-peekbtn { --fill: var(--st-ink); width: auto; flex-shrink: 0; color: var(--st-panel); border: var(--b) solid var(--edge); background: linear-gradient(225deg, transparent calc(var(--c) * .7071), var(--edge) calc(var(--c) * .7071) calc(var(--c) * .7071 + var(--b) + .1px), var(--fill) 0); background-origin: border-box; padding: 0 14px; font: 600 11px/1 var(--st-font-head); letter-spacing: var(--st-tracking-label); min-height: 40px; cursor: pointer; }
+.st-bw-pflag { margin-left: auto; background: var(--st-exposure); color: var(--st-on-exposure); font: 600 10px/1 var(--st-font-head); letter-spacing: var(--st-tracking-label); padding: 4px 6px; }
+.st-bw-peek { width: min(640px, calc(100vw - 24px)); }
+.st-bw-peek[open] { display: flex; flex-direction: column; gap: 12px; }
+.st-bw-peek .st-bw-addr { word-break: break-all; margin: 0; }
+.st-bw-peektiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.st-bw-peekacts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.st-bw-peekacts .st-bw-btn { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* history: larger, and a rescue reads as one, with a way to watch it */
+.st-bw-hist .st-bw-histlist li { font-size: 15px; padding: 10px 0; align-items: center; }
+.st-bw-hist .st-bw-histlist time { font-size: 12px; }
+.st-bw-hist .st-bw-histlist li.is-rescue > a.st-bw-histrescue { grid-area: text; color: var(--st-ink); text-decoration: none; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.st-bw-hist .st-bw-histlist li.is-rescue > a.st-bw-histrescue strong { font-weight: 700; }
+.st-bw-hist .st-bw-histlist li.is-rescue > a.st-bw-histrescue:hover { text-decoration: underline; text-underline-offset: 3px; }
+.st-bw-hist .st-bw-histlist li > a.st-bw-watch { grid-area: link; --fill: var(--st-ink); color: var(--st-panel); font: 600 11px/1 var(--st-font-head); letter-spacing: var(--st-tracking-label); padding: 8px 14px; text-decoration: none; min-height: 32px; display: inline-flex; align-items: center; }
+.st-bw-hist .st-bw-histlist li.is-rescue > a.st-bw-histrescue { font-size: 15px; font-family: var(--st-font-head); white-space: normal; line-height: 1.35; }
+.st-bw-hist .st-bw-histlist li.is-rescue > a.st-bw-watch { justify-self: end; }

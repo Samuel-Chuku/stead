@@ -25,8 +25,8 @@ const bpsText = (b: [number, number] | null | undefined) => (!b ? "" : b[0] === 
 export function pickerButton(list: ReplayChoice[], current: string | undefined): string {
   const r = list.find((x) => x.id === current);
   const where = r ? chainHeading(recordingChain(r)) : "";
-  return `<button type="button" class="st-secondary st-cut st-watch-btn" data-picker-open aria-haspopup="dialog">
-    <span class="st-select-label">WATCH</span><span class="st-watch-now">${r ? `${esc(title(r))}${where ? ` · ${esc(where)}` : ""}` : "Pick a rescue"}</span>${icon("menu", 14)}</button>`;
+  return `<button type="button" class="st-secondary st-cut st-watch-btn" data-picker-open aria-haspopup="dialog" title="Pick another recorded rescue">
+    <span class="st-select-label">WATCH</span><span class="st-watch-now">${r ? `${esc(title(r))}${where ? ` · ${esc(where)}` : ""}` : "Pick a rescue"}</span><span class="st-watch-change">${icon("menu", 14)}CHANGE</span></button>`;
 }
 
 export function mountPicker(root: HTMLElement, list: ReplayChoice[], current: string | undefined, onPick?: (id: string) => void) {
