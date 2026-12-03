@@ -2,7 +2,7 @@
 // for the cost chart, the same position run along a real price path (labelled as such).
 import type { CostPath } from "../../../stewards/src/costpath";
 import type { Evidence, RescueEvent, RescueLog, StewardId } from "../../../stewards/src/rescuelog";
-import { CODE, fmtAmt } from "../board/model";
+import { fmtAmt, tileHtml } from "../board/model";
 import { icon } from "../icons";
 import { crown } from "../crown";
 import { story, txLink } from "./story";
@@ -58,7 +58,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const usd = (n: number, d = 2) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const clock = (log: RescueLog, t: number) => new Date(log.openedAtMs + t * 1000).toISOString().slice(11, 19);
 const shortId = (s: string) => (s.length > 14 ? `${s.slice(0, s.startsWith("0x") ? 6 : 4)}…${s.slice(-4)}` : s);
-const tile = (s: StewardId, size: number) => `<span class="st-tile st-tile--${size}" style="--sc: var(--st-steward-${s})" aria-hidden="true">${CODE[s]}</span>`;
+const tile = (s: StewardId, size: number) => tileHtml(s, size);
 /** A number in Big Shoulders with its unit in Chakra Petch (no word is ever set in Big Shoulders). */
 const num = (n: string, unit = "") => `<span class="st-num">${n}</span>${unit ? `<span class="st-unit">${unit}</span>` : ""}`;
 /** The same, rolling in on first paint (header figures: set once, never live). */

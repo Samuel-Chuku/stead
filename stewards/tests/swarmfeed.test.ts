@@ -1,0 +1,109 @@
+// The feed's Stewards board: which reports it keeps (on-chain checks), what the board shows, and that
+// capital always comes from the chain. Offline: the chain is a fake.
+import { describe, expect, it } from "vitest";
+import { KeyPair } from "near-api-js";
+import { signReport, type Report } from "../src/swarm.js";
+import { swarmFeed, type ChainIo } from "../src/swarmfeed.js";
+
+const C = "multi.steadfi.testnet";
+const ALICE = "alice-patient.swarm.steadfi.testnet";
+const key = KeyPair.fromRandom("ed25519");
+const T0 = 1_800_000_000_000;
+
+function setup(over: Partial<{ stewards: string[]; removed: string[]; keyOk: boolean; down: boolean }> = {}) {
+  let t = T0;
+  const calls = { roles: 0, keys: 0 };
+  const o = { stewards: [ALICE, "patient.steadfi.testnet", "someone.testnet"], removed: [] as string[], keyOk: true, down: false, ...over };
+  const io: ChainIo = {
+    async view(_c, m) {
+      if (o.down) throw new Error("rpc down");
+      if (m === "get_roles") {
+        calls.roles++;
+        return ["steadfi.testnet", ["reporter.steadfi.testnet"], o.stewards];
+      }
+      if (m === "get_removed_stewards") return o.removed;
+      if (m === "derived_public_key") return "secp256k1:3tFRbMqmoa6AAALMrEFAYCEoHcqKxeW38YptwowBVV6GXMmMaGTJyvcBHgNUXALnYD9ShkDqvc8dSMm16FmQYcRY";
+      throw new Error("unexpected view " + m);
+    },
+    async hasKey() {
+      calls.keys++;
+      if (o.down) throw new Error("rpc down");
+      return o.keyOk;
+    },
+    async balances(chain) {
+      return chain === "base-sepolia" ? { eth: 10n ** 16n, weth: 0n } : { eth: 0n, weth: 2n * 10n ** 15n };
+    },
+  };
+  const f = swarmFeed({ contracts: [C], mpc: "v1.signer-prod.testnet", io, now: () => t });
+  const body = (r: Partial<Report> = {}) => JSON.stringify(signReport(key.toString(), { v: 1, account: ALICE, contract: C, atMs: t, version: "0.1.0", strategy: "patient", settings: { spreadBps: 150 }, markets: [0, 1], ai: "off", ...r }));
+  return { f, body, calls, tick: (ms: number) => (t += ms), o };
+}
+
+describe("taking a status report", () => {
+  it("keeps a signed report from a registered steward whose key is on its account", async () => {
+    const { f, body } = setup();
+    expect(await f.report(body())).toMatchObject({ status: 200 });
+    const list: any = await f.list();
+    expect(list.stewards.find((s: any) => s.account === ALICE)).toMatchObject({ tag: "SWARM", liveness: "live", report: { strategy: "patient" } });
+  });
+  it("an unregistered or removed steward, a foreign key, or a contract the feed doesn't follow is refused", async () => {
+    expect(await setup({ stewards: [] }).f.report(setup().body())).toMatchObject({ status: 403 });
+    const removed = setup({ removed: [ALICE] });
+    expect(await removed.f.report(removed.body())).toMatchObject({ status: 403 });
+    const foreign = setup({ keyOk: false });
+    expect(await foreign.f.report(foreign.body())).toMatchObject({ status: 403 });
+    const other = setup();
+    expect(await other.f.report(other.body({ contract: "steadfi.testnet" }))).toMatchObject({ status: 400 });
+  });
+  it("a steward that registers after the roles were read is taken within 30 s, not after the 5-min cache", async () => {
+    const s = setup({ stewards: [] });
+    expect(await s.f.report(s.body())).toMatchObject({ status: 403 });
+    s.o.stewards = [ALICE];
+    s.tick(31_000);
+    expect(await s.f.report(s.body())).toMatchObject({ status: 200 });
+  });
+  it("an unregistered account can't make the feed re-read the roles more than once per 30 s", async () => {
+    const s = setup({ stewards: [] });
+    for (let i = 0; i < 10; i++) await s.f.report(s.body());
+    expect(s.calls.roles).toBeLessThanOrEqual(1);
+  });
+  it("when the chain can't be checked the report is refused, never trusted", async () => {
+    const { f, body } = setup({ down: true });
+    expect(await f.report(body())).toMatchObject({ status: 503 });
+  });
+  it("roles and keys are cached: ten reports from one steward cost one roles read and one key check", async () => {
+    const s = setup();
+    for (let i = 0; i < 10; i++) {
+      await s.f.report(s.body());
+      s.tick(61_000);
+    }
+    expect(s.calls.roles).toBeLessThanOrEqual(3); // re-read every 5 min
+    expect(s.calls.keys).toBeLessThanOrEqual(2); // re-checked every 10 min
+  });
+});
+
+describe("the board", () => {
+  it("lists every registered steward, ours first; never-reported ones say so; silent after 10 min", async () => {
+    const s = setup();
+    await s.f.report(s.body());
+    let list: any = await s.f.list();
+    expect(list.stewards.map((x: any) => [x.account, x.tag, x.liveness])).toEqual([
+      ["patient.steadfi.testnet", "STEAD", "no reports"],
+      [ALICE, "SWARM", "live"],
+      ["someone.testnet", "OUTSIDE", "no reports"],
+    ]);
+    s.tick(10 * 60_000 + 1);
+    list = await s.f.list();
+    expect(list.stewards.find((x: any) => x.account === ALICE).liveness).toBe("silent");
+  });
+  it("capital comes from the home's balances on chain, not from anything a report says", async () => {
+    const s = setup();
+    const signed = JSON.parse(s.body());
+    await s.f.report(JSON.stringify({ ...signed, capital: [{ chain: "base-sepolia", eth: "999999999999999999999" }] }));
+    await s.f.refreshCapital();
+    const a: any = (await s.f.list() as any).stewards.find((x: any) => x.account === ALICE);
+    expect(a.home).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(a.capital).toEqual([{ chain: "base-sepolia", eth: "10000000000000000", weth: "0" }, { chain: "arbitrum-sepolia", eth: "0", weth: "2000000000000000" }]);
+    expect(a.report).not.toHaveProperty("capital");
+  });
+});

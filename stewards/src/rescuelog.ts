@@ -6,8 +6,15 @@
 // before each real bid and marked `derived`.
 import { chainByKey, txUrl } from "./chains.js";
 
-export type StewardId = "patient" | "hedged" | "pool" | "deep" | "swift";
-export const STEWARDS: StewardId[] = ["patient", "hedged", "pool", "deep", "swift"];
+/** Stead's own example stewards, each with its reserved colour and code on the board. */
+export type HouseId = "patient" | "hedged" | "pool" | "deep" | "swift";
+export const STEWARDS: HouseId[] = ["patient", "hedged", "pool", "deep", "swift"];
+/** A steward in a recording: one of Stead's own by its short name ("patient"), or anyone else's steward
+ *  by its full NEAR account ("alice-patient.swarm.steadfi.testnet"). Registering is open to anyone. */
+export type StewardId = string;
+/** The accounts Stead's own stewards live under (testnet and mainnet). */
+export const HOUSE_PARENTS = ["steadfi.testnet", "usestead.near"];
+export const isHouse = (s: string | null | undefined): s is HouseId => !!s && (STEWARDS as string[]).includes(s);
 
 export type Evidence = {
   mark: "proven" | "reported" | "unverified";
@@ -122,9 +129,17 @@ export function units(v: string | bigint, dec: number): string {
   const frac = dec ? s.slice(s.length - dec).replace(/0+$/, "") : "";
   return (neg ? "-" : "") + whole + (frac ? "." + frac : "");
 }
-export const stewardOf = (account: string): StewardId | null => {
-  const s = account.split(".")[0] as StewardId;
-  return STEWARDS.includes(s) ? s : null;
+/** The steward id for an account: the short name for Stead's own, the full account for anyone else's;
+ *  null only when there is no account. */
+export const stewardOf = (account: string | null | undefined): StewardId | null => {
+  if (!account) return null;
+  const dot = account.indexOf(".");
+  const first = dot < 0 ? account : account.slice(0, dot);
+  const rest = account.slice(dot + 1);
+  // ours under our accounts and their sub-accounts (an earlier contract used patient.v2.steadfi.testnet),
+  // never under the swarm parent, where anyone's steward lives
+  const ours = dot > 0 && !rest.startsWith("swarm.") && HOUSE_PARENTS.some((p) => rest === p || rest.endsWith("." + p));
+  return isHouse(first) && ours ? first : account;
 };
 
 function nearEv(net: "testnet" | "mainnet", tx: string, extra: Partial<Evidence> = {}, mark: Evidence["mark"] = "proven"): Evidence {

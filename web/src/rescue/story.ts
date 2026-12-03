@@ -3,13 +3,12 @@
 // Readings between the steps fold into one line each, so the story stays readable.
 import { explorerLabel } from "../board/controls";
 import type { Evidence, RescueEvent, RescueLog } from "../../../stewards/src/rescuelog";
-import { CODE, fmtAmt } from "../board/model";
+import { fmtAmt, tileHtml } from "../board/model";
 import { icon } from "../icons";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 type Ev<K extends RescueEvent["kind"]> = Extract<RescueEvent, { kind: K }>;
-const STEWARDS = ["patient", "hedged", "pool", "deep", "swift"];
-const tile = (s: string) => (STEWARDS.includes(s) ? `<span class="st-tile st-tile--22" style="--sc: var(--st-steward-${s})" aria-hidden="true">${CODE[s as keyof typeof CODE]}</span>` : "");
+const tile = (s: string) => (s ? tileHtml(s, 22) : "");
 const clock = (log: RescueLog, t: number) => new Date(log.openedAtMs + t * 1000).toISOString().slice(11, 19);
 const usd = (n: number) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 

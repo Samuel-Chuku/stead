@@ -7,7 +7,7 @@
 import qrcode from "qrcode-generator";
 import { getAddress, isAddress, keccak256, type Address } from "viem";
 import { CODE, STEWARD_ORDER } from "../board/model";
-import type { StewardId } from "../../../stewards/src/rescuelog";
+import { isHouse, stewardOf, type HouseId, type StewardId } from "../../../stewards/src/rescuelog";
 import type { Move, RescueView as SvRescue, StewardView } from "../../../stewards/src/stewardview";
 import { directLines, evmRef, rescueOutcome, type ClaimView, type FlowStep, type Outcome, type RescueView } from "./net";
 
@@ -579,9 +579,10 @@ export type LadderRow = {
   won: boolean;
 };
 export const LATE_MS = 10_000;
-export function stewardIdOf(account: string): StewardId | null {
-  const n = account.split(".")[0] as StewardId;
-  return STEWARD_ORDER.includes(n) ? n : null;
+/** Stead's own steward behind an account (its reserved colour and code), else null. */
+export function stewardIdOf(account: string): HouseId | null {
+  const n = stewardOf(account);
+  return isHouse(n) ? n : null;
 }
 /** One reading of the rescue → the ladder: each steward's bid, lowest premium first and, at equal
  *  premiums, the earlier bid first (the order the contract awards them in), with when each was

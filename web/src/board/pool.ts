@@ -1,10 +1,10 @@
 // The pooled rescue section (components.md §15, option B "fill the gap"). Built once; update()
 // moves blocks, toggles states and fills text. Motion is CSS reacting to classes set from events.
 import type { RescueLog, StewardId } from "../../../stewards/src/rescuelog";
-import { CODE, STEWARD_ORDER, fmtAmt, type Board } from "./model";
+import { colourOf, fmtAmt, nameOf, rosterOf, tileHtml, type Board } from "./model";
 import { txLink } from "./closing";
 
-const tile = (s: StewardId, size: number) => `<span class="st-tile st-tile--${size}" style="--sc: var(--st-steward-${s})" aria-hidden="true">${CODE[s]}</span>`;
+const tile = (s: StewardId, size: number) => tileHtml(s, size);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const pct = (hf: number) => Math.max(0, Math.min(100, ((hf - 0.9) / 0.8) * 100));
 
@@ -19,13 +19,13 @@ export function poolMarkup(log: RescueLog): string {
       <div class="st-panel-sub" data-psub></div>
     </div>
     <div class="st-pool-cards">
-      ${STEWARD_ORDER.map((s) => `<div class="st-pool-card" data-pcard="${s}">${tile(s, 30)}<div class="st-pool-card-body"><span class="st-pool-card-name">${s}</span><span class="st-pool-card-status" data-pstatus></span></div></div>`).join("")}
+      ${rosterOf(log).map((s) => `<div class="st-pool-card" data-pcard="${s}">${tile(s, 30)}<div class="st-pool-card-body"><span class="st-pool-card-name" title="${esc(s)}">${esc(nameOf(s))}</span><span class="st-pool-card-status" data-pstatus></span></div></div>`).join("")}
     </div>
     <div class="st-pool-stage">
       <div class="st-pool-rail" aria-hidden="true"><span style="bottom:100%">100%</span><span style="bottom:50%">50%</span><span style="bottom:0%">0</span></div>
       <div class="st-pool-col" role="img" data-pcol>
         <div class="st-pool-hatch" aria-hidden="true"></div>
-        ${STEWARD_ORDER.map((s) => `<div class="st-pool-block" data-pblock="${s}" style="--sc: var(--st-steward-${s})"><span class="st-pool-block-name" data-pbname></span><span class="st-pool-block-amt" data-pbamt></span></div>`).join("")}
+        ${rosterOf(log).map((s) => `<div class="st-pool-block" data-pblock="${s}" style="--sc: ${colourOf(s)}"><span class="st-pool-block-name" data-pbname></span><span class="st-pool-block-amt" data-pbamt></span></div>`).join("")}
         <div class="st-pool-lid" aria-hidden="true"></div>
         <div class="st-pool-stamp" aria-hidden="true">FUNDED</div>
       </div>
@@ -111,8 +111,8 @@ export function updatePool(root: HTMLElement, log: RescueLog, b: Board, state: {
   col.classList.toggle("is-draining", p.draining);
   col.style.setProperty("--drain", p.drain.toFixed(3)); // the colour left in each block, on the replay's clock
   col.setAttribute("aria-label", `${p.committed.toFixed(2)} of ${p.gapText} committed by ${n} steward${n === 1 ? "" : "s"}`);
-  for (const s of STEWARD_ORDER) {
-    const el = q(`[data-pblock="${s}"]`);
+  for (const el of root.querySelectorAll<HTMLElement>("[data-pblock]")) {
+    const s = el.dataset.pblock!;
     const blk = p.blocks.find((x) => x.steward === s);
     if (!blk) {
       el.hidden = true;
@@ -123,7 +123,7 @@ export function updatePool(root: HTMLElement, log: RescueLog, b: Board, state: {
     el.style.setProperty("--bottom", String(blk.bottom));
     el.style.setProperty("--share", String(blk.share));
     el.classList.toggle("is-small", blk.share < 16);
-    el.querySelector("[data-pbname]")!.textContent = `${s} ${Math.round(blk.share)}%`;
+    el.querySelector("[data-pbname]")!.textContent = `${nameOf(s)} ${Math.round(blk.share)}%`;
     // drained blocks keep their outline and say what each steward supplied
     el.querySelector("[data-pbamt]")!.textContent = p.drain >= 1 ? `supplied ${blk.amountText}` : blk.amountText;
     // a block falls in once, when its steward's offer first enters the coalition
@@ -143,7 +143,7 @@ export function updatePool(root: HTMLElement, log: RescueLog, b: Board, state: {
   let x = 0;
   p.blocks.forEach((blk, i) => {
     const w = i === p.blocks.length - 1 ? 40 - x : Math.max(4, Math.round((blk.share / 100) * 40));
-    stops.push(`var(--st-steward-${blk.steward}) ${x}px ${x + w}px`);
+    stops.push(`${colourOf(blk.steward)} ${x}px ${x + w}px`);
     x += w;
   });
   pipe.style.setProperty("--stripes", stops.length ? `repeating-linear-gradient(90deg, ${stops.join(", ")})` : "none");
@@ -183,7 +183,7 @@ export function updatePool(root: HTMLElement, log: RescueLog, b: Board, state: {
         return `<div class="st-tag st-cut st-cut--l st-pool-tag${p.claimsOpen ? "" : " is-closed"}${wasCount === 0 ? "" : " no-drop"}"${drop}>
           <div class="st-tag-top">${tile(t.holder, 22)}<span class="st-tag-title">CLAIM · ${Math.round(t.share)}%</span></div>
           <div class="st-tag-lines">${lines.map(esc).join("<br>")}</div>
-          <div class="st-tag-id">${esc(t.claim)} · ${t.holder}</div>
+          <div class="st-tag-id">${esc(t.claim)} · ${esc(nameOf(t.holder))}</div>
         </div>`;
       })
       .join("");

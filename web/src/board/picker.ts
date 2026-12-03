@@ -4,7 +4,7 @@
 // (filters, order, the default) are pure and live in ./controls.
 import { chainChip, chainHeading } from "../chainchip";
 import { icon } from "../icons";
-import { CODE } from "./model";
+import { tileHtml } from "./model";
 import { chainCounts, completed, PICKER_START, pickerRows, PRESETS, realFunds, recordingChain, type PickerState, type Preset } from "./controls";
 import type { ReplayChoice } from "./view";
 import type { StewardId } from "../../../stewards/src/rescuelog";
@@ -16,7 +16,7 @@ let state: PickerState = { ...PICKER_START };
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const title = (r: ReplayChoice) => r.label.split(" · ")[0];
-const tile = (s: StewardId) => `<span class="st-tile st-tile--22" style="--sc: var(--st-steward-${s})" title="${s}">${CODE[s]}</span>`;
+const tile = (s: StewardId) => tileHtml(s, 22, { title: true });
 const usd = (n: number) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const day = (ms: number) => (ms ? new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : "");
 const bpsText = (b: [number, number] | null | undefined) => (!b ? "" : b[0] === b[1] ? `${b[0]} bps` : `${b[0]}–${b[1]} bps`);

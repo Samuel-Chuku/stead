@@ -5,7 +5,7 @@
 //  - confirms steward top-ups, settlement repays and buy-backs by reading fork logs itself
 //  - closes auctions, expires missed top-ups, advances settlement legs (anyone may)
 import { type Address, type Hex, decodeEventLog, keccak256 } from "viem";
-import { AAVE_BOOK, cfg } from "./config.js";
+import { AAVE_BOOK, cfg, setting } from "./config.js";
 import { ARBITRUM_L1_ALLOWANCE, payoutTransferGas } from "./gaslimits.js";
 import { tierOf, stateDue, workDue, changed, rescueProofEvery, healthMoved, type Tier } from "./cadence.js";
 import { defaultChain, accountDataOn, priceOn, balanceOn, type ChainContext } from "./chain.js";
@@ -65,9 +65,14 @@ const REPORT_EVERY_MS = 60_000; // refresh even when nothing moved (settlement n
 /** The contract's grace before a missed top-up on a verified market may be expired directly. */
 const VERIFIED_EXPIRY_GRACE_NS = 15n * 60n * 1_000_000_000n;
 const VERIFY_BUSY_MS = 30_000; // verified reading cadence while an auction or claim is open
-const VERIFY_IDLE_MS = 30 * 60_000; // HF comfortably above the trigger: one proof per 30 min
+// HF comfortably above the trigger: one proof per 30 min (a testnet deployment may slow it down)
+const VERIFY_IDLE_MS = proofMinutes("KEEPER_PROOF_IDLE_MIN", 30);
 const VERIFY_DEPTH = 3n; // the proof program reads head − 3
-const VERIFY_STILL_MS = 10 * 60_000; // near the trigger but not moving: one proof per 10 min
+// near the trigger but not moving: one proof per 10 min (a parked testnet demo may slow it down);
+// a move of 1 bp or a drop under the trigger still brings the 1-minute cadence back
+const VERIFY_STILL_MS = proofMinutes("KEEPER_PROOF_STILL_MIN", 10);
+// positions this keeper never pays to prove (e.g. a leftover position on a retired contract)
+const NO_PROOF = noProofPositions(setting("KEEPER_NO_PROOF_POSITIONS"));
 const VERIFY_MIN_GAP_MS = 20_000; // never faster (each run costs NEAR; Sepolia blocks are 12 s)
 
 export class Keeper {
@@ -238,7 +243,7 @@ export class Keeper {
    *  goes straight to the contract's callback; this keeper only pays for the run and can't alter it. */
   async verify(pid: number, force = false, onlyBusy = false): Promise<{ hash: string; note: string } | undefined> {
     const p = this.positions.get(pid);
-    if (!p?.evm_address) return;
+    if (!p?.evm_address || NO_PROOF.has(pid)) return;
     const last = this.lastVerify.get(pid);
     const evidence = this.verifyNow.get(pid);
     // A proof in flight: OutLayer answers the contract's callback, not us. Check whether the
@@ -701,6 +706,16 @@ export class Keeper {
 
 /** Near the trigger: a proof every minute while the plain health moves (≥ 1 bp since the last proof)
  *  or sits under the trigger; every 10 min while it stays where the last proof found it. */
+/** A proof cadence in minutes from a setting; anything missing or not a positive number keeps the default. */
+export function proofMinutes(name: string, defaultMin: number, read: (n: string) => string | undefined = setting): number {
+  const v = Number(read(name));
+  return (Number.isFinite(v) && v > 0 ? v : defaultMin) * 60_000;
+}
+/** "12, 14" → {12, 14}; junk is ignored. */
+export function noProofPositions(list: string | undefined): Set<number> {
+  return new Set((list ?? "").split(",").map((x) => x.trim()).filter((x) => /^\d+$/.test(x)).map(Number));
+}
+
 export function nearTriggerCadence(hfNow: bigint, hfAtLastProof: bigint | undefined, triggerWad: bigint): number {
   if (hfNow < triggerWad || hfAtLastProof === undefined) return REPORT_EVERY_MS;
   const diff = hfNow > hfAtLastProof ? hfNow - hfAtLastProof : hfAtLastProof - hfNow;

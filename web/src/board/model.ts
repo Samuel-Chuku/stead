@@ -1,20 +1,51 @@
 // The live board as a pure function of a recorded event log and a time (seconds from the opening).
 // Nothing here reads a clock or animates: the view renders whatever this returns.
-import type { Evidence, RescueEvent, RescueLog, StewardId } from "../../../stewards/src/rescuelog";
-import { evmName } from "./controls";
+import { isHouse, type Evidence, type HouseId, type RescueEvent, type RescueLog, type StewardId } from "../../../stewards/src/rescuelog";
+import { evmName, isMainnetChain } from "./controls";
 
-export const STEWARD_ORDER: StewardId[] = ["patient", "hedged", "pool", "deep", "swift"];
-export const CODE: Record<StewardId, string> = { patient: "PT", hedged: "HG", pool: "PL", deep: "DP", swift: "SW" };
-export const RISK: Record<StewardId, number> = { patient: 1, hedged: 2, pool: 3, deep: 4, swift: 5 };
+export const STEWARD_ORDER: HouseId[] = ["patient", "hedged", "pool", "deep", "swift"];
+export const CODE: Record<HouseId, string> = { patient: "PT", hedged: "HG", pool: "PL", deep: "DP", swift: "SW" };
+export const RISK: Record<HouseId, number> = { patient: 1, hedged: 2, pool: 3, deep: 4, swift: 5 };
 export const RISK_WORD = ["", "low", "low-medium", "medium", "high", "very high"];
 /** What each example strategy does (stewards/src/strategy.ts). */
-export const RULE: Record<StewardId, string> = {
+export const RULE: Record<HouseId, string> = {
   patient: "Bids late, prices thin margins higher",
   hedged: "Hedges the asset it supplies",
   pool: "Joins coalitions with partial amounts",
   deep: "Comfortable margins only, full amount",
   swift: "Bids first, fixed spread",
 };
+
+// ── Any steward, not only Stead's five: registering is open, so a recording can hold anyone's steward
+// (by full account). Stead's own keep their reserved colours and codes; everyone else is drawn neutral. ──
+
+/** Two letters for a steward's tile: Stead's own codes, else the first two of its account's first label. */
+export function codeOf(s: StewardId): string {
+  if (isHouse(s)) return CODE[s];
+  const w = s.split(".")[0].replace(/[^a-z0-9]/gi, "");
+  return (w.slice(0, 2) || "--").toUpperCase();
+}
+/** The colour a steward is drawn in (tiles, bars, pipes, blocks): its reserved colour, or neutral. */
+export const colourOf = (s: StewardId) => (isHouse(s) ? `var(--st-steward-${s})` : "var(--st-quiet)");
+/** The name shown for a steward: Stead's own short name, else its account's first label. */
+export const nameOf = (s: StewardId) => (isHouse(s) ? s : s.split(".")[0]);
+const escAttr = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+/** A steward's tile. Anyone else's steward gets the neutral one (ink outline, panel fill). */
+export function tileHtml(s: StewardId, size: number, opts: { title?: boolean } = {}): string {
+  return `<span class="st-tile st-tile--${size}${isHouse(s) ? "" : " st-tile--swarm"}" style="--sc: ${colourOf(s)}"${opts.title ? ` title="${escAttr(s)}"` : ` aria-hidden="true"`}>${codeOf(s)}</span>`;
+}
+/** Risk appetite 1–5 for Stead's own; 0 (unknown) for anyone else's. */
+export const riskOf = (s: StewardId) => (isHouse(s) ? RISK[s] : 0);
+export const ruleOf = (s: StewardId) => (isHouse(s) ? RULE[s] : "Independent steward: its own strategy");
+/** The stewards a recording's board shows: Stead's own that run on its network (mainnet runs three),
+ *  then every other steward that bid, in the order they first bid. */
+export function rosterOf(log: RescueLog): StewardId[] {
+  const house: StewardId[] = isMainnetChain(log.evmChain) ? STEWARD_ORDER.filter((x) => x === "patient" || x === "deep" || x === "swift") : [...STEWARD_ORDER];
+  const others: StewardId[] = [];
+  for (const e of log.events) if ((e.kind === "BID" || e.kind === "BIDDING") && !isHouse(e.steward) && !others.includes(e.steward)) others.push(e.steward);
+  return [...house, ...others];
+}
+
 const LATE_S = 5; // a bid in the last 5 s of the window is LATE
 const FRESH_S = 0.9; // flash length
 
@@ -132,7 +163,8 @@ export function boardAt(log: RescueLog, t: number): Board {
     .sort((a, b) => a.cur.bps - b.cur.bps || a.cur.t - b.cur.t)
     .map((x) => x.s);
   const winnerSet = new Set(winners.map((w) => w.steward));
-  const rows: Row[] = STEWARD_ORDER.map((s) => {
+  const roster = rosterOf(log);
+  const rows: Row[] = roster.map((s) => {
     const bs = per.get(s) ?? [];
     const cur = bs[bs.length - 1];
     const prev = bs.length > 1 ? bs[bs.length - 2] : null;
@@ -152,12 +184,12 @@ export function boardAt(log: RescueLog, t: number): Board {
   if (phase !== "auction") thinking.clear();
 
   const nBid = per.size;
-  const winnerName = winners.map((w) => w.steward).join(" + ");
+  const winnerName = winners.map((w) => nameOf(w.steward)).join(" + ");
   let title = "Waiting for the trigger";
   let subtitle = "";
   if (phase === "auction") {
     title = `${fmtAmt(open.topUp.amount)} ${open.topUp.asset} needed · ${fmtUsd(topUsd)}`;
-    subtitle = thinking.size ? `${[...thinking].join(", ")} bidding…` : `${nBid} of 5 stewards have bid`;
+    subtitle = thinking.size ? `${[...thinking].map(nameOf).join(", ")} bidding…` : `${nBid} of ${roster.length} stewards have bid`;
   } else if (phase === "closing") {
     title = "Window closed · closing the auction";
     subtitle = `${nBid} stewards bid`;
@@ -171,7 +203,7 @@ export function boardAt(log: RescueLog, t: number): Board {
     subtitle = `Auction closed · ${nBid} stewards bid`;
   }
 
-  const stewards: StewardCard[] = STEWARD_ORDER.map((s) => {
+  const stewards: StewardCard[] = roster.map((s) => {
     const row = rows.find((x) => x.steward === s)!;
     const won = winnerSet.has(s);
     const base = won ? `won · ${row.bps} bps` : thinking.has(s) ? "bidding…" : row.bps !== null ? `${row.bps} bps` : phase === "auction" ? "watching" : phase === "before" ? "watching" : "no bid";
@@ -521,7 +553,7 @@ function poolAt(log: RescueLog, seen: RescueEvent[], t: number, phase: Phase): P
     if (e.kind === "BID") thinking.delete(e.steward);
   }
   const memberSet = new Set(members.map((m) => m.steward));
-  const cards: PoolCard[] = STEWARD_ORDER.map((s) => {
+  const cards: PoolCard[] = rosterOf(log).map((s) => {
     const b = latest.get(s);
     const m = blocks.find((x) => x.steward === s);
     if (close) {

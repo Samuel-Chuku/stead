@@ -1,34 +1,52 @@
 // Long-running steward bot: npm run steward -- <patient|swift|deep|pool|hedged>
 //   one market (as before): STEAD_EVM=<chain> STEAD_MARKET_ID=<id>
 //   every market of the contract, each on its own chain: STEAD_MARKETS=all (or a list such as 0,1)
-import { STEWARDS, cfg, evmOfChain, type StewardName } from "../src/config.js";
+import { STEWARDS, cfg, evmOfChain, setting, stewardAccount, type StewardName } from "../src/config.js";
+import { deriveHome, mpcAccount } from "../src/mpcsign.js";
+import { askTestEth, reporter } from "../src/swarmrun.js";
 import { Steward } from "../src/steward.js";
 import { DEMO_LABEL, log } from "../src/log.js";
 import { view, viewReport } from "../src/near.js";
 import { chainContext } from "../src/chain.js";
 import { MultiKeeper, listMarkets, selectMarkets } from "../src/multikeeper.js";
 
-const name = process.argv[2] as StewardName;
-if (!STEWARDS.includes(name)) throw new Error(`usage: npm run steward -- <${STEWARDS.join("|")}>`);
+// the strategy: the first argument, or STEWARD_STRATEGY (a swarm steward's .env names it)
+const name = (process.argv[2] ?? setting("STEWARD_STRATEGY")) as StewardName;
+if (!STEWARDS.includes(name)) throw new Error(`usage: npm run steward -- <${STEWARDS.join("|")}> (or STEWARD_STRATEGY in .env)`);
+// MPC signing without a home address in .env: derive it (the same view the steward re-checks at start)
+if (setting("STEWARD_SIGNER") === "mpc" && !setting(`STEWARD_${name.toUpperCase()}_HOME`) && !setting("STEWARD_HOME")) {
+  const acct = setting("STEWARD_ACCOUNT") ?? stewardAccount(name);
+  process.env.STEWARD_HOME = await deriveHome(acct, mpcAccount(cfg.nearNetwork as "mainnet" | "testnet"));
+  log(name, `home address ${process.env.STEWARD_HOME} (derived from ${acct} by NEAR's MPC contract)`);
+}
 log(name, `starting ${DEMO_LABEL}`);
-const busyMs = Number(process.env.STEWARD_INTERVAL_MS ?? 2000);
+const busyMs = Number(setting("STEWARD_INTERVAL_MS") ?? 2000);
 
-if (!process.env.STEAD_MARKETS) {
+const DAY_MS = 86_400_000;
+const markets = setting("STEAD_MARKETS");
+if (!markets) {
   const s = new Steward(name);
   process.on("SIGINT", () => s.stop());
   process.on("SIGTERM", () => s.stop());
+  // the status report and the daily test ETH run beside the steward's own loop
+  const report = reporter(name, s.account, () => ({ strategy: name, settings: { ...s.settings }, markets: [s.x.marketId] }));
+  const timer = setInterval(report, 15_000);
+  timer.unref();
+  void askTestEth(name, s.account, [s.x.chainId]);
+  setInterval(() => void askTestEth(name, s.account, [s.x.chainId]), DAY_MS).unref();
+  report();
   await s.run(busyMs);
 } else {
   let running = true;
   process.on("SIGINT", () => (running = false));
   process.on("SIGTERM", () => (running = false));
-  const idleMs = Number(process.env.STEWARD_IDLE_INTERVAL_MS ?? busyMs);
+  const idleMs = Number(setting("STEWARD_IDLE_INTERVAL_MS") ?? busyMs);
   const stewards = new Map<number, Steward>();
   const multi = new MultiKeeper(stewards, busyMs, (id, e, n) => log(name, `market ${id}: pass failed${n > 1 ? ` (${n} in a row, backing off)` : ""}: ${e.message.split("\n")[0].slice(0, 160)}`));
   let registered = false;
   const refresh = async () => {
     const all = await listMarkets((id) => view<{ chain_id: number } | null>("get_market", { market_id: id }));
-    for (const m of selectMarkets(all, process.env.STEAD_MARKETS)) {
+    for (const m of selectMarkets(all, markets)) {
       if (stewards.has(m.id)) continue;
       const evm = evmOfChain(m.chainId);
       if (!evm || evm === "fork") {
@@ -55,8 +73,17 @@ if (!process.env.STEAD_MARKETS) {
       await new Promise((r) => setTimeout(r, 30_000));
     }
   }
-  let refreshedAt = Date.now(), statsAt = Date.now();
+  let refreshedAt = Date.now(), statsAt = Date.now(), testEthAt = 0;
+  const first = () => [...stewards.values()][0];
+  const report = reporter(name, first()?.account ?? "", () => ({ strategy: name, settings: { ...(first()?.settings ?? {}) }, markets: [...stewards.keys()] }));
   while (running) {
+    if (first()) {
+      report();
+      if (Date.now() - testEthAt >= DAY_MS) {
+        testEthAt = Date.now();
+        void askTestEth(name, first()!.account, [...stewards.values()].map((s) => s.x.chainId));
+      }
+    }
     await multi.pass();
     // one AI tuning per steward, not per market: the first market's steward asks (on its own 6-hour
     // schedule), every market uses the settings it holds

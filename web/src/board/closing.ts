@@ -5,14 +5,14 @@
 // the step that landed flashes. Every finished step links its own transaction.
 import { explorerLabel } from "./controls";
 import type { Evidence, RescueLog } from "../../../stewards/src/rescuelog";
-import { CODE, type Board, type SettleStep } from "./model";
+import { colourOf, tileHtml, type Board, type SettleStep } from "./model";
 import { icon } from "../icons";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const FRESH_S = 1.2; // a step that landed this recently flashes (only while watching it happen)
 /** The step's colour: its steward's, else ink (the borrower's or the contract's own step). */
-const sc = (x: SettleStep) => (x.steward ? `var(--st-steward-${x.steward})` : "var(--st-ink)");
-const tileOf = (x: SettleStep) => (x.steward ? `<span class="st-tile st-tile--22" style="--sc: var(--st-steward-${x.steward})" aria-hidden="true">${CODE[x.steward]}</span>` : "");
+const sc = (x: SettleStep) => (x.steward ? colourOf(x.steward) : "var(--st-ink)");
+const tileOf = (x: SettleStep) => (x.steward ? tileHtml(x.steward, 22) : "");
 const clockText = (ms: number) => new Date(ms).toISOString().slice(11, 19);
 
 /** A step's transaction: where it is (Etherscan or NearBlocks) and the start of its hash. */

@@ -2,10 +2,11 @@
 // (chainlist.ts); when the site also has the evidence harness's checked trails
 // (stewards/scripts/evidence.ts writes /mainnet-runs.json from evidence/mainnet/, real runs only),
 // each recorded run follows the list, every transaction re-checked on chain.
+import { isHouse } from "../../../stewards/src/rescuelog";
 import type { WebRuns } from "../../../stewards/src/trailcheck";
 import type { Move, RescueView, StewardView } from "../../../stewards/src/stewardview";
 import { icon } from "../icons";
-import { CODE } from "../board/model";
+import { tileHtml } from "../board/model";
 import { ago } from "../time";
 
 type Run = WebRuns["runs"][number];
@@ -86,7 +87,7 @@ function runSection(r: Run, i: number): string {
 
 // ── the steward's view: one winning steward's own moves, in order ──
 
-const tile = (s: string, size = 22) => (s in CODE ? `<span class="st-tile st-tile--${size}" style="--sc: var(--st-steward-${s})" aria-hidden="true">${CODE[s as keyof typeof CODE]}</span>` : "");
+const tile = (s: string, size = 22) => (s ? tileHtml(s, size) : "");
 const possessive = (s: string) => `${s}'s`;
 const amt = (v: string) => (/\.\d{7,}$/.test(v) ? Number(v).toFixed(6).replace(/0+$/, "") : v);
 // the trail keeps full precision; a sentence reads 6 decimals, and starts with a capital
@@ -159,7 +160,7 @@ export function flowSeq(moves: Move[]): string {
   let html = "";
   let prev: Move | undefined;
   for (const m of moves) {
-    html += gap(prev, m) + moveItem(m, m.actor in CODE ? m.actor : "");
+    html += gap(prev, m) + moveItem(m, isHouse(m.actor) ? m.actor : "");
     if (m.at) prev = m;
   }
   return `<ol class="st-sv-seq">${html}</ol>`;

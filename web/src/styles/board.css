@@ -165,6 +165,8 @@
   display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--sc); color: var(--st-tile-ink);
   font-family: var(--st-font-head); font-weight: 700; letter-spacing: .02em;
 }
+/* Anyone else's steward (the swarm, or any registered account): neutral, no reserved colour */
+.st-tile--swarm { box-sizing: border-box; background: var(--st-panel); color: var(--st-ink); border: 1.5px solid var(--st-ink); }
 .st-tile--22 { width: 22px; height: 22px; font-size: 9px; }
 .st-tile--26 { width: 26px; height: 26px; font-size: 10px; }
 .st-tile--32 { width: 32px; height: 32px; font-size: 11px; }

@@ -1,0 +1,209 @@
+// The feed's side of the swarm: take stewards' signed status reports and serve /stewards.json for
+// the site's Stewards board. A report is kept only after its signature checks, its key is an access
+// key of its account, and the account is a registered, non-removed steward of a contract this feed
+// follows. Capital is never taken from a report: each steward's home is read on chain. Holds no keys.
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createPublicClient, http, parseAbi, type Address } from "viem";
+import { chainByKey } from "./chains.js";
+import { addressFromDerivedKey, HOME_PATH } from "./mpccore.js";
+import { acceptReport, checkReport, freshReports, livenessOf, REPORT, tagOf, type Liveness, type Report, type ReportState } from "./swarm.js";
+
+export type ChainIo = {
+  /** A view call on a NEAR contract. */
+  view: (contract: string, method: string, args: object) => Promise<any>;
+  /** True when publicKey is an access key of account (false when the account or key doesn't exist). */
+  hasKey: (account: string, publicKey: string) => Promise<boolean>;
+  /** ETH and WETH (wei) of an address on an EVM testnet. */
+  balances: (chain: "base-sepolia" | "arbitrum-sepolia", address: Address) => Promise<{ eth: bigint; weth: bigint }>;
+};
+
+export type StewardEntry = {
+  account: string;
+  tag: "STEAD" | "SWARM" | "OUTSIDE";
+  contracts: string[];
+  removed: boolean;
+  liveness: Liveness;
+  lastReportAtMs: number | null;
+  report: Report | null;
+  home: string | null;
+  /** Read on chain, never from a report: wei as decimal strings, with when it was read. */
+  capital: { chain: string; eth: string; weth: string }[];
+  capitalAtMs: number | null;
+};
+
+const ROLES_MS = 5 * 60_000;
+const ROLES_FRESH_MS = 30_000;
+const KEY_MS = 10 * 60_000;
+const CAPITAL_MS = 5 * 60_000;
+const MAX_STEWARDS = 300;
+const CAPITAL_CHAINS = ["base-sepolia", "arbitrum-sepolia"] as const;
+
+export function swarmFeed(o: { contracts: string[]; mpc: string; io: ChainIo; stateFile?: string; now?: () => number; log?: (m: string) => void }) {
+  const now = o.now ?? Date.now;
+  const log = o.log ?? (() => {});
+  const st: ReportState = loadState(o.stateFile);
+  const homes: Record<string, string> = (st as any).homes ?? {};
+  const roles = new Map<string, { at: number; stewards: Set<string>; removed: Set<string> }>();
+  const keys = new Map<string, { at: number; ok: boolean }>();
+  const capital = new Map<string, { at: number; rows: StewardEntry["capital"] }>();
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  async function rolesOf(contract: string, maxAgeMs = ROLES_MS) {
+    const c = roles.get(contract);
+    if (c && now() - c.at < maxAgeMs) return c;
+    const [, , stewards] = (await o.io.view(contract, "get_roles", {})) as [string, string[], string[]];
+    const removed = ((await o.io.view(contract, "get_removed_stewards", {}).catch(() => [])) as string[]) ?? [];
+    const v = { at: now(), stewards: new Set(stewards), removed: new Set(removed) };
+    roles.set(contract, v);
+    return v;
+  }
+  async function keyOk(account: string, publicKey: string) {
+    const k = `${account}:${publicKey}`;
+    const c = keys.get(k);
+    if (c && now() - c.at < KEY_MS) return c.ok;
+    const ok = await o.io.hasKey(account, publicKey);
+    keys.set(k, { at: now(), ok });
+    if (keys.size > 2000) keys.delete(keys.keys().next().value!);
+    return ok;
+  }
+  function save() {
+    if (!o.stateFile || saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      try {
+        writeFileSync(`${o.stateFile}.tmp`, JSON.stringify({ ...st, homes }));
+        renameSync(`${o.stateFile}.tmp`, o.stateFile!);
+      } catch (e) {
+        log(`swarm state not saved: ${(e as Error).message}`);
+      }
+    }, 2_000);
+  }
+
+  /** POST /swarm/report: the HTTP status and body to answer with. */
+  async function report(body: string): Promise<{ status: number; body: object }> {
+    const v = checkReport(body, st, now());
+    if (!v.ok) {
+      st.dropped++;
+      return { status: v.status, body: { error: v.error } };
+    }
+    const r = v.report;
+    if (!o.contracts.includes(r.contract)) return { status: 400, body: { error: `this feed follows ${o.contracts.join(", ")}` } };
+    try {
+      let ro = await rolesOf(r.contract);
+      // a steward that just registered: re-read the roles, at most once per 30 s per contract
+      if (!ro.stewards.has(r.account)) ro = await rolesOf(r.contract, ROLES_FRESH_MS);
+      if (!ro.stewards.has(r.account)) return { status: 403, body: { error: `${r.account} is not a registered steward of ${r.contract}` } };
+      if (ro.removed.has(r.account)) return { status: 403, body: { error: `${r.account} was removed by the contract owner` } };
+      if (!(await keyOk(r.account, r.publicKey))) {
+        st.dropped++;
+        return { status: 403, body: { error: "that key is not an access key of the account" } };
+      }
+    } catch (e) {
+      // the chain can't be checked right now: refuse rather than trust the report
+      return { status: 503, body: { error: `can't check the chain right now: ${(e as Error).message.split("\n")[0].slice(0, 80)}` } };
+    }
+    acceptReport(st, r, now());
+    save();
+    return { status: 200, body: { ok: true, nextInS: REPORT.everyMs / 1000 } };
+  }
+
+  async function homeOf(account: string): Promise<string | null> {
+    if (homes[account]) return homes[account];
+    try {
+      const key = (await o.io.view(o.mpc, "derived_public_key", { path: HOME_PATH, predecessor: account, domain_id: 0 })) as string;
+      homes[account] = addressFromDerivedKey(key);
+      save();
+      return homes[account];
+    } catch {
+      return null;
+    }
+  }
+
+  /** Re-read every registered steward's home balances when due (call from a loop; one steward at a time). */
+  async function refreshCapital(): Promise<void> {
+    const all = new Set<string>();
+    for (const c of o.contracts) for (const s of (await rolesOf(c).catch(() => null))?.stewards ?? []) all.add(s);
+    for (const account of [...all].slice(0, MAX_STEWARDS)) {
+      const prev = capital.get(account);
+      if (prev && now() - prev.at < CAPITAL_MS) continue;
+      const home = await homeOf(account);
+      if (!home) continue;
+      const rows: StewardEntry["capital"] = [];
+      for (const chain of CAPITAL_CHAINS) {
+        try {
+          const b = await o.io.balances(chain, home as Address);
+          rows.push({ chain, eth: b.eth.toString(), weth: b.weth.toString() });
+        } catch {
+          // unreadable now: keep the last good reading for this chain
+          const old = prev?.rows.find((x) => x.chain === chain);
+          if (old) rows.push(old);
+        }
+      }
+      capital.set(account, { at: now(), rows });
+    }
+  }
+
+  /** GET /stewards.json */
+  async function list(): Promise<object> {
+    const byAccount = new Map<string, StewardEntry>();
+    for (const c of o.contracts) {
+      const ro = await rolesOf(c).catch(() => null);
+      for (const account of ro?.stewards ?? []) {
+        const e = byAccount.get(account) ?? { account, tag: tagOf(account), contracts: [], removed: false, liveness: "no reports" as Liveness, lastReportAtMs: null, report: null, home: homes[account] ?? null, capital: capital.get(account)?.rows ?? [], capitalAtMs: capital.get(account)?.at ?? null };
+        e.contracts.push(c);
+        if (ro!.removed.has(account)) e.removed = true;
+        const live = livenessOf(st, c, account, now());
+        const last = st.last[`${c}:${account}`];
+        if (last && (!e.lastReportAtMs || last.receivedAt > e.lastReportAtMs)) {
+          e.lastReportAtMs = last.receivedAt;
+          e.report = last.report;
+          e.liveness = live;
+        }
+        byAccount.set(account, e);
+      }
+    }
+    const order = { STEAD: 0, SWARM: 1, OUTSIDE: 2 } as const;
+    const stewards = [...byAccount.values()].slice(0, MAX_STEWARDS).sort((a, b) => order[a.tag] - order[b.tag] || a.account.localeCompare(b.account));
+    return { version: 1, generated: new Date(now()).toISOString(), contracts: o.contracts, silentAfterS: REPORT.silentAfterMs / 1000, dropped: st.dropped, stewards };
+  }
+
+  return { report, list, refreshCapital, state: st };
+}
+
+function loadState(file?: string): ReportState {
+  if (!file || !existsSync(file)) return freshReports();
+  try {
+    const j = JSON.parse(readFileSync(file, "utf8"));
+    return { last: j.last ?? {}, dropped: j.dropped ?? 0, homes: j.homes ?? {} } as ReportState;
+  } catch {
+    return freshReports();
+  }
+}
+
+/** The real chain I/O: NEAR views and access keys through the feed's reader, EVM balances on public RPCs. */
+export function chainIo(rd: { view: (c: string, m: string, a: object) => Promise<any>; rpc: (method: string, params: unknown, list?: string[], tries?: number) => Promise<any>; nodes: { current: string[] } }, weth: Record<string, Address>): ChainIo {
+  const clients = new Map<string, ReturnType<typeof createPublicClient>>();
+  const erc20 = parseAbi(["function balanceOf(address) view returns (uint256)"]);
+  return {
+    view: rd.view,
+    async hasKey(account, publicKey) {
+      try {
+        const r = await rd.rpc("query", { request_type: "view_access_key", finality: "final", account_id: account, public_key: publicKey }, rd.nodes.current, 2);
+        return !!r && (r.permission !== undefined || r.nonce !== undefined) && !r.error;
+      } catch (e) {
+        if (/does not exist|UNKNOWN_ACCESS_KEY|UNKNOWN_ACCOUNT|doesn't exist/i.test(String((e as Error).message))) return false;
+        throw e;
+      }
+    },
+    async balances(chain, address) {
+      let c = clients.get(chain);
+      if (!c) {
+        const info = chainByKey(chain)!;
+        c = createPublicClient({ transport: http(info.rpcs[0], { timeout: 8_000 }) });
+        clients.set(chain, c);
+      }
+      const [eth, w] = await Promise.all([c.getBalance({ address }), weth[chain] ? (c.readContract({ address: weth[chain], abi: erc20, functionName: "balanceOf", args: [address] }) as Promise<bigint>) : Promise.resolve(0n)]);
+      return { eth, weth: w };
+    },
+  };
+}

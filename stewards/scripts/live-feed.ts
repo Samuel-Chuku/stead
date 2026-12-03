@@ -21,6 +21,7 @@ import { ActivityWatch, PAGE, type TxItem } from "../src/activity.js";
 import { recordRescue, walletsOf, windowEnd } from "../src/recorder.js";
 import { summarizeRecording } from "../src/recsummary.js";
 import { demoRoute, parseRunners } from "../src/demoroute.js";
+import { chainIo, swarmFeed } from "../src/swarmfeed.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BLOCKSCOUT_BY_CHAIN, BLOCKSCOUT_ETHEREUM, contractTxs, recentTxs, evmTransfers, NEARDATA, reader, scrub, sleep, tokenSymbol, txLogs, type Reader } from "../src/chainread.js";
@@ -56,6 +57,22 @@ const own = keyed("NEAR_RPC_URL", "NEAR_RPC_FALLBACK");
 const rd = reader("stead-live-feed", { current: own, archival: own });
 const view = (c: string, m: string, a: object) => rd.view(c, m, a);
 const followed = new Set(contracts);
+// stewards' signed status reports and the Stewards board (/swarm/report, /stewards.json): testnet
+// contracts this feed follows; capital read on chain from each steward's home
+const swarm = swarmFeed({
+  contracts,
+  mpc: "v1.signer-prod.testnet",
+  io: chainIo(rd, { "base-sepolia": "0x4200000000000000000000000000000000000006", "arbitrum-sepolia": "0x1dF462e2712496373A347f8ad10802a5E95f053D" }),
+  stateFile: process.env.SWARM_STATE_FILE || undefined,
+  log: (m) => console.log(m),
+});
+let stewardsJson: { at: number; body: string } | null = null;
+const swarmLoop = async () => {
+  for (;;) {
+    await swarm.refreshCapital().catch((e) => console.log(`swarm capital not read: ${(e as Error).message.split("\n")[0]}`));
+    await new Promise((r) => setTimeout(r, 60_000));
+  }
+};
 
 type Entry = {
   contract: string;
@@ -514,6 +531,35 @@ function passToRunner(req: IncomingMessage, res: ServerResponse, rawPath: string
   });
 }
 
+/** The swarm desk inside the stack (scripts/swarm-desk.ts): /swarm/name, /swarm/create and /swarm/desk
+ *  go through unchanged, with the request's origin (the desk allows only the site); bodies ≤ 2 KB. */
+const SWARM_DESK = process.env.SWARM_DESK_URL ?? "";
+function passToDesk(req: IncomingMessage, res: ServerResponse, path: string) {
+  const fail = (code: number, error: string) => void res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify({ error }));
+  if (!["/swarm/name", "/swarm/create", "/swarm/desk"].includes(path)) return fail(404, "not found");
+  if (!["GET", "POST", "OPTIONS"].includes(req.method ?? "")) return fail(405, "method not allowed");
+  const query = path === "/swarm/name" ? (req.url ?? "").replace(/^[^?]*/, "").slice(0, 120) : "";
+  let body = "";
+  req.on("data", (c: Buffer) => {
+    body += c.toString();
+    if (body.length > 2048) req.destroy();
+  });
+  req.on("end", async () => {
+    try {
+      const fwd: Record<string, string> = { "content-type": "application/json" };
+      if (typeof req.headers.origin === "string") fwd.origin = req.headers.origin;
+      const r = await fetch(`${SWARM_DESK}${path}${query}`, { method: req.method, headers: fwd, body: req.method === "POST" ? body : undefined, signal: AbortSignal.timeout(path === "/swarm/create" ? 90_000 : 15_000) });
+      const out: Record<string, string> = {};
+      r.headers.forEach((v, k) => {
+        if (k.startsWith("access-control-") || k === "content-type" || k === "cache-control" || k === "vary") out[k] = v;
+      });
+      res.writeHead(r.status, out).end(await r.text());
+    } catch {
+      fail(502, "the swarm desk isn't answering");
+    }
+  });
+}
+
 /** The mainnet panel feed's address inside the stack (stewards/scripts/mainnet-panel.ts --serve). */
 const MAINNET_PANEL = process.env.MAINNET_PANEL_URL ?? "";
 async function passMainnet(res: ServerResponse, headers: Record<string, string>, path = "/mainnet.json") {
@@ -716,6 +762,7 @@ async function recordsLoop() {
   }
 }
 if (port && !once) void recordsLoop();
+if (port && !once) void swarmLoop();
 
 console.log(`READ-ONLY · live feed · ${contracts.join(", ")}${archiveOnly.length ? ` · recorded after they end: ${archiveOnly.join(", ")}` : ""} · ${own.length ? "own testnet node first" : "public nodes only"}${port ? ` · serving http://${host}:${port}/live.json` : ""}`);
 if (port) {
@@ -724,7 +771,32 @@ if (port) {
     const path = req.url?.split("?")[0];
     // the demo runner sits behind this one public address: /demo/* is passed through unchanged
     if (path?.startsWith("/demo/") && (DEMO_RUNNER || Object.keys(DEMO_RUNNERS).length)) return void passToRunner(req, res, path);
+    if (path?.startsWith("/swarm/") && path !== "/swarm/report" && SWARM_DESK) return void passToDesk(req, res, path);
+    // a steward's signed status report (the only POST this feed answers itself; it holds no keys)
+    if (path === "/swarm/report" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c: Buffer) => {
+        body += c.toString();
+        if (body.length > 4096) req.destroy();
+      });
+      req.on("end", async () => {
+        const r = await swarm.report(body).catch((e) => ({ status: 500, body: { error: (e as Error).message.slice(0, 80) } }));
+        res.writeHead(r.status, { "content-type": "application/json" }).end(JSON.stringify(r.body));
+      });
+      return;
+    }
     if (req.method !== "GET") return void res.writeHead(405, headers).end('{"error":"read-only"}');
+    if (path === "/stewards.json") {
+      if (stewardsJson && Date.now() - stewardsJson.at < 15_000) return void res.writeHead(200, { ...headers, "cache-control": "public, max-age=15" }).end(stewardsJson.body);
+      void swarm.list().then(
+        (v) => {
+          stewardsJson = { at: Date.now(), body: JSON.stringify(v) };
+          res.writeHead(200, { ...headers, "cache-control": "public, max-age=15" }).end(stewardsJson.body);
+        },
+        (e) => res.writeHead(503, headers).end(JSON.stringify({ error: (e as Error).message.slice(0, 80) })),
+      );
+      return;
+    }
     if (path === "/live.json") {
       const s = snapshot();
       if (!s) return void res.writeHead(503, headers).end(JSON.stringify({ error: "first cycle still running", lastError }));

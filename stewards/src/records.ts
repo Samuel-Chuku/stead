@@ -4,6 +4,7 @@
 import { knownSymbol } from "./chains.js";
 import { chainName } from "./chains.js";
 import type { Claim, Position, Rescue } from "./types.js";
+import { stewardOf } from "./rescuelog.js";
 
 export type MarketRec = { id: number; chainId: number; collateral: string; debt: string; cDec: number; dDec: number; cSym: string; dSym: string };
 export type RawContract = { contract: string; positions: Position[]; rescues: Rescue[]; claims: Claim[]; markets: MarketRec[]; stewards: string[] };
@@ -79,15 +80,17 @@ export function units(v: string, dec: number): string {
   const whole = s.slice(0, s.length - dec), frac = s.slice(s.length - dec).replace(/0+$/, "");
   return frac ? `${whole}.${frac}` : whole;
 }
-const short = (account: string) => account.split(".")[0];
+/** Stead's own stewards by short name, anyone else's by full account (rescuelog.ts). */
+const short = (account: string) => stewardOf(account) ?? account;
 
 export function buildRecords(all: RawContract[], now = new Date()): Records {
   const out: Records = { version: 1, generated: now.toISOString(), contracts: all.map((c) => c.contract), positions: [], rescues: [], claims: [], stewards: [] };
   const stew = new Map<string, StewardRow>();
   const steward = (account: string, contract: string) => {
+    // one row per account: patient.steadfi.testnet and patient.usestead.near are two stewards
     const name = short(account);
-    let s = stew.get(name);
-    if (!s) stew.set(name, (s = { name, account, contracts: [], bids: 0, wins: 0, claimsOpen: 0, claimsTotal: 0, premiumUsd: 0, lastWinAtMs: null }));
+    let s = stew.get(account);
+    if (!s) stew.set(account, (s = { name, account, contracts: [], bids: 0, wins: 0, claimsOpen: 0, claimsTotal: 0, premiumUsd: 0, lastWinAtMs: null }));
     if (!s.contracts.includes(contract)) s.contracts.push(contract);
     return s;
   };

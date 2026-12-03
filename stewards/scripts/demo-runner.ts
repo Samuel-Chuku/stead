@@ -472,7 +472,8 @@ createServer(async (req, res) => {
   }
   if (req.url?.split("?")[0] === "/demo/testeth") {
     if (req.method !== "POST") return void res.writeHead(405, headers).end('{"error":"POST only"}');
-    if (!origin || !ORIGINS.includes(origin)) return void res.writeHead(403, headers).end('{"error":"not from the site"}');
+    // a browser must be on the site; a steward process sends no Origin (the signed request is the real check)
+    if (origin && !ORIGINS.includes(origin)) return void res.writeHead(403, headers).end('{"error":"not from the site"}');
     const r = await serveTestEth(body);
     return void res.writeHead(r.status, headers).end(JSON.stringify(r.json));
   }

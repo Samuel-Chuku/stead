@@ -25,6 +25,10 @@ services:
       NEAR_CREDENTIALS_DIR: /secrets/near
       KEEPER_INTERVAL_MS: "6000"
       AI_BASE_URL: http://ai.disabled.invalid
+      # testnet: positions that sit still are proven every 4 hours, not every 10-30 min (each proof
+      # costs the reporter NEAR); a move of 1 bp or a drop under the trigger still means 1 a minute
+      KEEPER_PROOF_IDLE_MIN: "240"
+      KEEPER_PROOF_STILL_MIN: "240"
     volumes:
       - /opt/stead/secrets-multi/.env:/app/.env:ro
       - /opt/stead/secrets-multi/near:/secrets/near:ro

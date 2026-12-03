@@ -2,12 +2,13 @@
 // (newest first, the ones with no bids folded away), and a row opens that rescue's full flow in a
 // read-only dialog, the same timeline as the dashboard's protections, its steps linked to their
 // transactions when the rescue was recorded. The flow is read from the contract on demand.
+import { stewardOf } from "../../../stewards/src/rescuelog";
 import type { PositionRow, RescueRow } from "../../../stewards/src/records";
 import { NETS, OUTCOME_WORD, rescueFlow, type ClaimView, type Outcome, type RescueView, type Token } from "../own/net";
 import { attachRecorded, loadRecording, replayLink } from "../own/flowlinks";
 import { contractSnapshot } from "../own/snapshot";
 import { dialogHtml, flowSeq } from "../mainnet/runs";
-import { CODE, fmtAmt } from "../board/model";
+import { fmtAmt, tileHtml } from "../board/model";
 import { ago } from "../time";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -33,7 +34,7 @@ export function positionProtections(rescues: RescueRow[], p: Pick<PositionRow, "
   return { rows: all.filter((x) => x.outcome !== "no_bids"), noBids: all.filter((x) => x.outcome === "no_bids") };
 }
 
-const tile = (s: string) => (s in CODE ? `<span class="st-tile st-tile--22" style="--sc: var(--st-steward-${s})" aria-hidden="true">${CODE[s as keyof typeof CODE]}</span>` : "");
+const tile = (s: string) => (s ? tileHtml(stewardOf(s) ?? s, 22) : "");
 const go = `<svg aria-hidden="true" class="st-dash-prow-go" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg>`;
 
 function rowHtml(x: PosProtection): string {

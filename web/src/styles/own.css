@@ -696,3 +696,28 @@
 .st-try-steps .st-push { align-self: flex-start; text-decoration: none; }
 .st-try-step-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .st-try-ok { display: inline-flex; align-items: center; gap: 4px; font: 600 12px var(--st-font-head); }
+
+/* ── Run a steward (#/run) ── */
+.st-run-strats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.st-run-strat { display: flex; flex-direction: column; gap: 6px; border: var(--st-border); padding: 10px 12px; background: var(--st-panel); cursor: pointer; }
+.st-run-strat.is-on { border-color: var(--st-ink); background: var(--st-inset); outline: 1.5px solid var(--st-ink); outline-offset: -3px; }
+.st-run-strat input { position: absolute; opacity: 0; pointer-events: none; }
+.st-run-strat:has(input:focus-visible) { outline: 2px solid var(--st-ink); outline-offset: 2px; }
+.st-run-strat-top { display: flex; align-items: center; gap: 8px; }
+.st-run-strat-name { font: 700 15px var(--st-font-head); flex: 1; }
+.st-run-strat .st-pip--on { background: var(--sc); }
+.st-run-strat-rule { font-size: 13px; line-height: 1.4; color: var(--st-quiet); }
+.st-run-name { display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
+.st-run-name input { font: 500 15px var(--st-font-mono); padding: 10px 12px; border: var(--st-border); background: var(--st-panel); color: var(--st-ink); border-radius: 0; min-height: 44px; }
+.st-run-name input:focus-visible { outline: 2px solid var(--st-ink); outline-offset: 2px; }
+.st-run-name input:disabled { opacity: .6; }
+.st-run-acct { font-size: 13px; overflow-wrap: anywhere; }
+.st-run-path { align-self: flex-start; }
+.st-run-cmd { margin: 0; padding: 10px 12px; background: var(--st-journal-bg); color: var(--st-journal-ink); font: 12px/1.6 var(--st-font-mono); overflow-x: auto; white-space: pre; }
+.st-run-note { font-size: 13px; color: var(--st-quiet); overflow-wrap: anywhere; }
+.st-run-note code { font: 12px var(--st-font-mono); }
+.st-run-live { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 620px) {
+  .st-run-strats { grid-template-columns: 1fr 1fr; }
+  .st-run-strat-rule { font-size: 12px; }
+}

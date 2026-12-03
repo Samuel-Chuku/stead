@@ -1,7 +1,7 @@
 // The keeper's proof cadence near the trigger: pay for a proof when the health moves or is under the
 // trigger, not every minute for a position that sits still. Offline.
 import { describe, expect, it } from "vitest";
-import { healthDropping, nearTriggerCadence } from "../src/keeper.js";
+import { healthDropping, nearTriggerCadence, noProofPositions, proofMinutes } from "../src/keeper.js";
 
 const W = 10n ** 18n;
 const TRIGGER = (115n * W) / 100n;
@@ -61,5 +61,19 @@ describe("a relay whose transaction was already mined", () => {
     const { minedAlready } = await import("../src/keeper.js");
     expect(await minedAlready(raw, async () => null)).toBeNull();
     expect(await minedAlready(raw, async () => { throw new Error("not found"); })).toBeNull();
+  });
+});
+
+describe("a deployment can slow down proofs it doesn't need", () => {
+  it("reads the cadence in minutes from a setting, and keeps the default for anything else", () => {
+    const read = (v: string | undefined) => () => v;
+    expect(proofMinutes("X", 30, read("240"))).toBe(4 * 3_600_000);
+    expect(proofMinutes("X", 30, read(undefined))).toBe(30 * 60_000);
+    expect(proofMinutes("X", 10, read("0"))).toBe(10 * 60_000);
+    expect(proofMinutes("X", 10, read("soon"))).toBe(10 * 60_000);
+  });
+  it("lists positions never to prove; junk is ignored", () => {
+    expect([...noProofPositions("12, 14,x,")]).toEqual([12, 14]);
+    expect(noProofPositions(undefined).size).toBe(0);
   });
 });

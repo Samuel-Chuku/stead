@@ -3,7 +3,7 @@
 import { type Address, type Hex } from "viem";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cfg, env, hasEnv, REAL_FUNDS, REPO, stewardAccount, type StewardName } from "./config.js";
+import { cfg, env, hasEnv, REAL_FUNDS, REPO, setting, stewardAccount, type StewardName } from "./config.js";
 import { call, view, viewAt, viewReport, NEAR, TGAS } from "./near.js";
 import { wallet, mpcHomeWallet, write, ensureTokens, fundEth, poolAbi, erc20Abi, MAX, pub, price, balance } from "./fork.js";
 import { deriveHome, mpcAccount } from "./mpcsign.js";
@@ -158,7 +158,7 @@ export class Steward {
   constructor(readonly name: StewardName, readonly x: ChainContext = defaultChain) {
     const N = name.toUpperCase();
     const pick = (specific: string, generic: string) => (hasEnv(specific) ? env(specific) : hasEnv(generic) ? env(generic) : undefined);
-    this.account = process.env.STEWARD_ACCOUNT || stewardAccount(name);
+    this.account = setting("STEWARD_ACCOUNT") ?? stewardAccount(name);
     // STEWARD_SIGNER=mpc: no EVM key. The steward's own NEAR account signs every EVM transaction
     // through NEAR's MPC network; its wallet is its home address (STEWARD_<NAME>_HOME, re-derived
     // from the MPC contract at start-up and refused if it differs).
@@ -180,7 +180,7 @@ export class Steward {
     this.topupFromEth = pick(`STEWARD_${N}_TOPUP_FROM_ETH`, "STEWARD_TOPUP_FROM_ETH") === "true";
     this.graceS = settleGraceS(pick(`STEWARD_${N}_SETTLE_GRACE_S`, "STEWARD_SETTLE_GRACE_S"), this.x.evm);
     this.lastAi = lastAiAsk(name);
-    const own = process.env.STEWARD_SETTINGS;
+    const own = setting("STEWARD_SETTINGS");
     this.settings = own ? clamp(JSON.parse(own), DEFAULTS[name]) : { ...DEFAULTS[name] };
   }
 
@@ -359,7 +359,7 @@ export class Steward {
   /** True after a tick that saw a live rescue on this steward's market (poll at full speed). */
   busy = false;
   /** STEWARD_RESCUE_FEED: the live feed's address; its shared rescue list is used while fresh. */
-  private rescues = new SharedRescues(cfg.contract, process.env.STEWARD_RESCUE_FEED || undefined);
+  private rescues = new SharedRescues(cfg.contract, setting("STEWARD_RESCUE_FEED") || undefined);
 
   async tick() {
     const params = await view<Params>("get_params");
@@ -872,7 +872,7 @@ export class Steward {
     // Two speeds: full speed while a rescue on this market is live; the idle interval otherwise
     // (STEWARD_IDLE_INTERVAL_MS, default = the full-speed interval). Repeated failures (a
     // throttled RPC) back off up to a minute and recover on their own.
-    const idleMs = Number(process.env.STEWARD_IDLE_INTERVAL_MS ?? intervalMs);
+    const idleMs = Number(setting("STEWARD_IDLE_INTERVAL_MS") ?? intervalMs);
     let failures = 0;
     let statsAt = Date.now();
     while (this.running) {

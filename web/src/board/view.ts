@@ -1,7 +1,7 @@
 // The live board's DOM. Built once per log; `update(board)` only changes text, classes and the
 // few positions/widths that animate (CSS transitions do the motion). No timers in here.
 import type { RescueLog, StewardId } from "../../../stewards/src/rescuelog";
-import { CODE, consequence, fmtAmt, isPooled, RISK, RISK_WORD, RULE, STEWARD_ORDER, type Board, type LampId } from "./model";
+import { colourOf, consequence, fmtAmt, isPooled, nameOf, riskOf, RISK_WORD, rosterOf, ruleOf, tileHtml, type Board, type LampId } from "./model";
 import { poolMarkup, updatePool } from "./pool";
 import { closingMarkup, txLink, updateClosing } from "./closing";
 import { crown } from "../crown";
@@ -32,7 +32,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const USD = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const usd = (n: number) => "$" + USD.format(n);
 const pct = (hf: number) => Math.max(0, Math.min(100, ((hf - 0.9) / 0.8) * 100));
-const tile = (s: StewardId, size: number) => `<span class="st-tile st-tile--${size}" style="--sc: var(--st-steward-${s})" aria-hidden="true">${CODE[s]}</span>`;
+const tile = (s: StewardId, size: number) => tileHtml(s, size);
 const clockText = (ms: number) => new Date(ms).toISOString().slice(11, 21);
 
 export type BoardMode = "replay" | "live" | "demo";
@@ -56,8 +56,9 @@ export function mountBoard(root: HTMLElement, log: RescueLog, controls: BoardCon
   const m = log.market;
   const a = log.atOpen;
   const liqCost = a ? (a.debtUsd * 0.5 * m.liqBonusBps) / 10_000 : null;
-  // the stewards that run on the recording's network: mainnet runs three of the five
-  const roster = isMainnetChain(log.evmChain) ? STEWARD_ORDER.filter((x) => x === "patient" || x === "deep" || x === "swift") : STEWARD_ORDER;
+  // the stewards that run on the recording's network (mainnet runs three of the five), then anyone else's that bid
+  const roster = rosterOf(log);
+  const house = roster.filter((s) => riskOf(s) > 0).length;
   for (const el of document.querySelectorAll<HTMLElement>('[data-status="network"]')) el.textContent = evmName(log.evmChain);
   dispatchEvent(new CustomEvent("stead:net", { detail: isMainnetChain(log.evmChain) ? "mainnet" : "testnet" }));
   root.innerHTML = `
@@ -127,9 +128,9 @@ export function mountBoard(root: HTMLElement, log: RescueLog, controls: BoardCon
         <div class="st-ladder" role="list" aria-label="Bids, lowest premium first">
           ${roster.map((s) => `<div class="st-placeholder" style="--rank:${roster.indexOf(s)}">watching</div>`).join("")}
           ${roster.map(
-            (s) => `<div class="st-row" role="listitem" data-row="${s}" style="--sc: var(--st-steward-${s}); --flash-c: var(--st-steward-${s})">
+            (s) => `<div class="st-row" role="listitem" data-row="${s}" style="--sc: ${colourOf(s)}; --flash-c: ${colourOf(s)}">
               <span class="st-rank" data-rank></span>
-              <span class="st-row-steward">${tile(s, 26)}<span class="st-row-name">${s}</span><span class="st-badge" data-badge></span></span>
+              <span class="st-row-steward">${tile(s, 26)}<span class="st-row-name" title="${esc(s)}">${esc(nameOf(s))}</span><span class="st-badge" data-badge></span></span>
               <span class="st-bar"><span class="st-bar-fill" data-fill></span><span class="st-bar-prev" data-prev></span></span>
               <span class="st-premium" data-bps></span>
               <span class="st-cost" data-cost></span>
@@ -149,19 +150,19 @@ export function mountBoard(root: HTMLElement, log: RescueLog, controls: BoardCon
         <div class="st-rack-head st-label"><span>STEWARDS</span><span>RISK APPETITE</span></div>
         <div class="st-rack-cards">
         ${roster.map(
-          (s) => `<div class="st-card" data-card="${s}" style="--sc: var(--st-steward-${s})">
+          (s) => `<div class="st-card" data-card="${s}" style="--sc: ${colourOf(s)}">
             ${tile(s, 32)}
             <div class="st-card-body">
-              <div class="st-card-top"><span class="st-card-name">${s}</span>
-                <span class="st-risk" role="img" aria-label="Risk appetite: ${RISK_WORD[RISK[s]]}">${[1, 2, 3, 4, 5].map((i) => `<span class="st-pip${i <= RISK[s] ? " st-pip--on" : ""}"></span>`).join("")}</span>
+              <div class="st-card-top"><span class="st-card-name" title="${esc(s)}">${esc(nameOf(s))}</span>
+                <span class="st-risk" role="img" aria-label="Risk appetite: ${RISK_WORD[riskOf(s)] || "not published"}">${[1, 2, 3, 4, 5].map((i) => `<span class="st-pip${i <= riskOf(s) ? " st-pip--on" : ""}"></span>`).join("")}</span>
               </div>
-              <div class="st-card-rule">${RULE[s]}</div>
+              <div class="st-card-rule">${esc(ruleOf(s))}</div>
               <div class="st-card-status" data-status></div>
             </div>
           </div>`,
         ).join("")}
         </div>
-        <p class="st-rack-note">Colour runs cool to warm with risk appetite. Anyone can register a steward; these ${roster.length === 3 ? "three run on mainnet" : "five are example strategies"}.</p>
+        <p class="st-rack-note">Colour runs cool to warm with risk appetite. Anyone can register a steward; ${house === 3 ? "three of Stead's example strategies run on mainnet" : "five are Stead's example strategies"}${roster.length > house ? `; ${roster.length - house} other${roster.length - house === 1 ? "" : "s"} bid here` : ""}.</p>
       </section>
     </div>
 
@@ -291,9 +292,9 @@ export function mountBoard(root: HTMLElement, log: RescueLog, controls: BoardCon
       const pipe = q("[data-pipe]");
       if (b.pipe) {
         pipe.hidden = false;
-        q("[data-pipe-who]").innerHTML = `${tile(b.pipe.steward, 22)}${b.pipe.steward}`;
+        q("[data-pipe-who]").innerHTML = `${tile(b.pipe.steward, 22)}${esc(nameOf(b.pipe.steward))}`;
         const bar = q("[data-pipe-bar]");
-        bar.style.setProperty("--sc", `var(--st-steward-${b.pipe.steward})`);
+        bar.style.setProperty("--sc", colourOf(b.pipe.steward));
         bar.classList.toggle("is-flowing", b.pipe.flowing);
         bar.classList.toggle("is-done", b.pipe.done);
         q("[data-pipe-label]").textContent = `${b.pipe.done ? "SUPPLIED" : b.pipe.flowing ? "SUPPLYING" : "TO SUPPLY"} ${fmtAmt(b.pipe.amount)} ${b.pipe.asset}`;
@@ -302,7 +303,7 @@ export function mountBoard(root: HTMLElement, log: RescueLog, controls: BoardCon
         const txKey = sentTx ? `${sentTx.tx}:${b.pipe.done}` : "";
         if (txEl.dataset.key !== txKey) {
           txEl.dataset.key = txKey;
-          txEl.innerHTML = sentTx ? `<span>${b.pipe.done ? "Funded, proven on chain" : "Funding sent"}: ${b.pipe.steward}'s supply on Aave</span>${txLink(sentTx)}` : "";
+          txEl.innerHTML = sentTx ? `<span>${b.pipe.done ? "Funded, proven on chain" : "Funding sent"}: ${esc(nameOf(b.pipe.steward))}'s supply on Aave</span>${txLink(sentTx)}` : "";
         }
       } else pipe.hidden = true;
 
@@ -332,7 +333,7 @@ export function mountBoard(root: HTMLElement, log: RescueLog, controls: BoardCon
           const tag = slot.querySelector(".st-tag");
           const html = `
               <div class="st-tag-top">${tile(b.claim.holder, 22)}<span class="st-tag-title">LOCKED OUT · CLAIM <span class="st-mono">${esc(b.claim.id)}</span></span></div>
-              <div class="st-tag-lines">Owed to ${b.claim.holder}: ${b.claim.owed} ${b.claim.asset} + ${b.claim.premium} ${b.claim.asset} premium<br>${b.settlement ? "Settling at the oracle price" : `Withdrawals locked on position ${log.positionId} until buy-back`}${b.window?.paidIn ? `<br>Borrower paid ${b.window.paidIn} in${b.window.proven ? ", proven" : " · waiting for its proof"}` : ""}</div>
+              <div class="st-tag-lines">Owed to ${esc(nameOf(b.claim.holder))}: ${b.claim.owed} ${b.claim.asset} + ${b.claim.premium} ${b.claim.asset} premium<br>${b.settlement ? "Settling at the oracle price" : `Withdrawals locked on position ${log.positionId} until buy-back`}${b.window?.paidIn ? `<br>Borrower paid ${b.window.paidIn} in${b.window.proven ? ", proven" : " · waiting for its proof"}` : ""}</div>
               ${b.settlement ? "" : `<div class="st-tag-window"><span>BUY-BACK WINDOW</span><span class="st-tag-count">${mm}:${ss}</span></div>`}`;
           if (tag && wasOpen) tag.innerHTML = html;
           else slot.innerHTML = `<div class="st-tag st-cut st-cut--l">${html}</div>`;

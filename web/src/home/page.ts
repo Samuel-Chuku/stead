@@ -1,9 +1,9 @@
 // The homepage (site.md): the product's own components are the imagery. Every figure on it is read
 // from the contracts (stats.json) or from a recorded rescue's event log; nothing is invented.
 import type { CostPath } from "../../../stewards/src/costpath";
-import type { RescueEvent, RescueLog, StewardId } from "../../../stewards/src/rescuelog";
+import { isHouse, type RescueEvent, type RescueLog, type StewardId } from "../../../stewards/src/rescuelog";
 import type { SiteStats } from "../../../stewards/src/sitestats";
-import { boardAt, CODE, consequence, RISK, RISK_WORD, RULE, STEWARD_ORDER } from "../board/model";
+import { boardAt, consequence, tileHtml, RISK, RISK_WORD, RULE, STEWARD_ORDER } from "../board/model";
 import { logo } from "../icons";
 import { chartRunOf, costChart, wireCostChart } from "../rescue/costchart";
 import { loadRecords } from "../lists/pages";
@@ -18,7 +18,7 @@ import { icon } from "../icons";
 const REPO_URL = "https://github.com/Samuel-Chuku/stead";
 let LOOP_FROM = -3; // seconds before the first bid (set from the log), so the replay opens on the bidding
 const LOOP_TO = 54; // a few seconds after the close, then the loop restarts
-const tile = (s: StewardId, size: number) => `<span class="st-tile st-tile--${size}" style="--sc: var(--st-steward-${s})" aria-hidden="true">${CODE[s]}</span>`;
+const tile = (s: StewardId, size: number) => tileHtml(s, size);
 const num = (n: string) => `<span class="st-num">${n}</span>`;
 /** A figure that rolls in when it first scrolls into view (only for values that are set once). */
 const numRoll = (n: string) => `<span class="st-num" data-roll data-roll-view>${n}</span>`;
@@ -306,7 +306,7 @@ function skeleton(): string {
     <section class="st-panel st-site-sect" id="stewards" aria-labelledby="stewards-h" data-panel>
       <div class="st-site-head">
         <div><h2 class="st-site-h2" id="stewards-h">Stewards</h2><p class="st-site-sub">Agents that bid to rescue positions with their own capital. Anyone can register one; these five are example strategies, each with its own appetite for risk.</p></div>
-        <a class="st-secondary st-cut st-secondary--link" href="${REPO_URL}/blob/main/stewards/README.md" target="_blank" rel="noopener"><span class="cut-label">Run a steward</span></a>
+        <a class="st-secondary st-cut st-secondary--link" href="#/run"><span class="cut-label">Run a steward</span></a>
       </div>
       <div class="st-steward-grid">
         ${STEWARD_ORDER.map(
@@ -397,7 +397,7 @@ function savedCard(l: Liquidation, i: number, n: number): string {
   const s = l.stead!;
   // the premium's bar is drawn against the liquidator's bonus (always the larger: the cap keeps it so)
   const share = Math.max(2, Math.min(100, (s.premiumUsd / l.bonusPaidUsd) * 100));
-  const steward = STEWARD_ORDER.includes(s.steward as StewardId) ? (s.steward as StewardId) : null;
+  const steward = isHouse(s.steward) ? s.steward : null;
   return `
   <article class="st-mn-card" aria-roledescription="slide" aria-label="${i + 1} of ${n}">
     <div class="st-mn-card-top"><span class="st-chip st-chip--liquidated">LIQUIDATED</span><span class="st-mn-when">${l.at.slice(11, 16)} UTC · ${ago(Date.parse(l.at))}</span></div>

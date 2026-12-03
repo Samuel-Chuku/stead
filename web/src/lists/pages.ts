@@ -5,8 +5,8 @@
 // page; one dropdown for the chain.
 import { chainChip } from "../chainchip";
 import type { ClaimRow, PositionRow, Records, RescueRow, StewardRow } from "../../../stewards/src/records";
-import type { StewardId } from "../../../stewards/src/rescuelog";
-import { CODE, fmtAmt, RISK, RISK_WORD, STEWARD_ORDER } from "../board/model";
+import type { HouseId } from "../../../stewards/src/rescuelog";
+import { fmtAmt, nameOf, RISK, RISK_WORD, STEWARD_ORDER, tileHtml } from "../board/model";
 import { crown } from "../crown";
 import { icon, type IconName } from "../icons";
 import { CHAINS, EXPLORER_HOSTS } from "../../../stewards/src/chains";
@@ -27,8 +27,8 @@ const usd = (n: number | null) => (n === null ? "—" : "$" + n.toLocaleString("
 /** Amounts for reading: two decimals from 1 up, else up to 6 significant decimals. Exact values sit in the details. */
 const amt = fmtAmt;
 const shortC = (c: string) => (c.startsWith("sepolia-demo") ? "sepolia-demo" : c.split(".")[0]);
-const isSteward = (s: string): s is StewardId => (STEWARD_ORDER as string[]).includes(s);
-const tile = (s: string, size = 22) => (isSteward(s) ? `<span class="st-tile st-tile--${size}" style="--sc: var(--st-steward-${s})" aria-hidden="true">${CODE[s]}</span>` : "");
+const isSteward = (s: string): s is HouseId => (STEWARD_ORDER as string[]).includes(s);
+const tile = (s: string, size = 22) => (s ? tileHtml(s, size) : "");
 
 /** A state as a dot and a word (amber only while money is exposed). */
 const STATE: Record<string, [string, "open" | "done" | "bad" | "quiet"]> = {
@@ -252,25 +252,68 @@ function claimsPage(rec: Records, live: boolean) {
 
 // ── stewards ──
 
-const STRATEGY: Record<StewardId, string> = {
+const STRATEGY: Record<HouseId, string> = {
   patient: "Bids late and prices thin margins higher.",
   hedged: "Hedges the asset it supplies on a perpetuals venue while its claim is open.",
   pool: "Joins coalitions with partial amounts when one steward can't cover the top-up.",
   deep: "Bids only on comfortable margins, at a low premium, for the full amount.",
   swift: "Bids first, at a fixed spread.",
 };
-function stewardsPage(rec: Records, live: boolean) {
-  const items = rec.stewards.map((s: StewardRow): Item => {
+/** /stewards.json from the feed: every registered steward's liveness (signed reports) and the
+ *  capital read on chain from its home. Null when the feed doesn't answer (the page still lists). */
+export type BoardSteward = {
+  account: string; tag: "STEAD" | "SWARM" | "OUTSIDE"; contracts: string[]; removed: boolean;
+  liveness: "live" | "silent" | "no reports"; lastReportAtMs: number | null;
+  report: { strategy: string; settings: Record<string, number>; markets: number[]; ai: string; version: string } | null;
+  home: string | null; capital: { chain: string; eth: string; weth: string }[]; capitalAtMs: number | null;
+};
+export async function loadBoard(): Promise<BoardSteward[] | null> {
+  try {
+    const r = await fetch(`${feedUrl()}/stewards.json`, { signal: AbortSignal.timeout(6000), cache: "no-store" });
+    return r.ok ? ((await r.json()).stewards as BoardSteward[]) : null;
+  } catch {
+    return null;
+  }
+}
+const LIVE_WORD: Record<BoardSteward["liveness"], [string, "done" | "quiet"]> = { live: ["Live", "done"], silent: ["Silent", "quiet"], "no reports": ["No reports", "quiet"] };
+const liveChip = (b: BoardSteward | undefined) => {
+  if (!b) return `<span class="st-state st-state--quiet"><span class="st-state-dot" aria-hidden="true"></span>Not read</span>`;
+  if (b.removed) return `<span class="st-state st-state--quiet"><span class="st-state-dot" aria-hidden="true"></span>Removed</span>`;
+  const [t, k] = LIVE_WORD[b.liveness];
+  return `<span class="st-state st-state--${k}"><span class="st-state-dot" aria-hidden="true"></span>${t}</span>`;
+};
+const eth = (wei: string) => (Number(BigInt(wei) / 10n ** 12n) / 1e6).toFixed(4);
+const CHAIN_WORD: Record<string, string> = { "base-sepolia": "Base Sepolia", "arbitrum-sepolia": "Arbitrum Sepolia" };
+const AI_WORD: Record<string, string> = { off: "off: the strategy's planner bids alone", own: "on, its own model", "near-ai-signed": "on, NEAR AI with signed answers" };
+function stewardsPage(rec: Records, live: boolean, board: BoardSteward[] | null) {
+  const byAcct = new Map((board ?? []).map((b) => [b.account, b]));
+  // every account the contracts list, plus any the board knows that has no record yet
+  const rows: StewardRow[] = [...rec.stewards];
+  for (const b of board ?? []) if (!rows.some((r) => r.account === b.account)) rows.push({ name: b.account, account: b.account, contracts: b.contracts, bids: 0, wins: 0, claimsOpen: 0, claimsTotal: 0, premiumUsd: 0, lastWinAtMs: null });
+  const rank = (r: StewardRow) => ({ STEAD: 0, SWARM: 1, OUTSIDE: 2 })[byAcct.get(r.account)?.tag ?? (isSteward(r.name) ? "STEAD" : "OUTSIDE")];
+  rows.sort((a, b) => rank(a) - rank(b) || b.wins - a.wins || a.account.localeCompare(b.account));
+  const items = rows.map((s): Item => {
     const id = isSteward(s.name) ? s.name : null;
+    const b = byAcct.get(s.account);
+    const tag = b?.tag ?? (id ? "STEAD" : "OUTSIDE");
+    const strategy = b?.report?.strategy ?? id;
+    const sub = id ? `risk appetite ${RISK_WORD[RISK[id]]}` : strategy ? `started as ${esc(strategy)}` : "registered steward";
+    const capital = b?.capital.filter((c) => c.eth !== "0" || c.weth !== "0") ?? [];
     return {
       chain: "Sepolia",
+      group: tag.toLowerCase(),
       cells: [
-        `<span class="st-item-who">${tile(s.name, 28)}<span><span class="st-item-main">${esc(s.name)}</span><span class="st-item-sub">${id ? `risk appetite ${RISK_WORD[RISK[id]]}` : "registered steward"}</span></span></span>`,
+        `<span class="st-item-who">${tile(s.name, 28)}<span><span class="st-item-main" title="${esc(s.account)}">${esc(nameOf(s.name))} <span class="st-steward-tag" data-tag="${tag}">${tag}</span></span><span class="st-item-sub">${sub}</span></span></span>`,
+        liveChip(b),
         `<span class="st-item-main">${s.wins} won</span><span class="st-item-sub">of ${s.bids} bids</span>`,
         `<span class="st-item-main">${usd(s.premiumUsd)}</span><span class="st-item-sub">premiums earned</span>`,
       ],
       details: [
-        ...(id ? ([["Strategy", STRATEGY[id]]] as [string, string][]) : []),
+        ...(id ? ([["Strategy", STRATEGY[id]]] as [string, string][]) : strategy ? ([["Strategy", `started as ${esc(strategy)}; its own settings below`]] as [string, string][]) : []),
+        ...(b?.report ? ([["Settings", `<span class="st-mono">${esc(Object.entries(b.report.settings).map(([k, v]) => `${k} ${v}`).join(" · "))}</span>`], ["AI tuning", esc(AI_WORD[b.report.ai] ?? b.report.ai)], ["Version", `<span class="st-mono">${esc(b.report.version)}</span>`]] as [string, string][]) : []),
+        ["Status", !b ? "the feed didn't answer" : b.removed ? "removed by the contract owner: no new bids; open claims still settle" : b.liveness === "live" ? `running: last signed report ${ago(b.lastReportAtMs!)}` : b.liveness === "silent" ? `no signed report since ${ago(b.lastReportAtMs!)}` : "registered; it has sent no signed report (an older version, or not running)"],
+        ["Capital", !b ? "—" : capital.length ? capital.map((c) => `${CHAIN_WORD[c.chain] ?? c.chain}: ${eth(c.eth)} ETH${c.weth !== "0" ? ` + ${eth(c.weth)} WETH` : ""}`).join("<br>") + (b.capitalAtMs ? `<br><span class="st-quiet">read on chain from its home ${ago(b.capitalAtMs)}</span>` : "") : "none on Base Sepolia or Arbitrum Sepolia"],
+        ...(b?.home ? ([["Home address", `<span class="st-mono">${esc(b.home)}</span>`]] as [string, string][]) : []),
         ["Claims", `${s.claimsOpen} open, ${s.claimsTotal} in all`],
         ["Last win", s.lastWinAtMs ? ago(s.lastWinAtMs) : "none yet"],
         ["Account", `<span class="st-mono">${esc(s.account)}</span>`],
@@ -278,9 +321,17 @@ function stewardsPage(rec: Records, live: boolean) {
       ],
     };
   });
+  const n = (t: string) => items.filter((i) => i.group === t).length;
+  const filter = n("swarm") + n("outside") ? `<label class="st-select"><span class="st-select-label">Show</span><select data-chain-select>
+        <option value="real">Every steward (${items.length})</option>
+        <option value="stead">Stead's own (${n("stead")})</option>
+        ${n("swarm") ? `<option value="swarm">The swarm (${n("swarm")})</option>` : ""}
+        ${n("outside") ? `<option value="outside">Other accounts (${n("outside")})</option>` : ""}
+      </select></label>` : "";
   return `<section class="st-panel st-sect st-list" data-list>
-    ${head("STEWARDS", "Stewards", "Anyone can register a steward and bid. These five are example strategies running around the clock; open one for its strategy and record.", live, rec.generated)}
-    ${list("st-items--stewards", ["STEWARD", "WON", "EARNED"], items, "No steward registered.", false)}
+    ${head("STEWARDS", "Stewards", "Anyone can run a steward and bid. Stead's own example strategies are tagged STEAD; stewards started from this site are the SWARM. Live means a signed report in the last 10 minutes; capital is read on chain from each steward's home.", live, rec.generated)}
+    <div class="st-list-tools">${filter}<a class="st-secondary st-cut st-secondary--link" href="#/run"><span class="cut-label">Run your own steward</span></a></div>
+    ${list("st-items--stewards", ["STEWARD", "STATUS", "WON", "EARNED"], items, "No steward registered.", false)}
   </section>`;
 }
 
@@ -394,12 +445,14 @@ export function mountList(root: HTMLElement, route: ListRoute, recorded: Recorde
     bind();
     const signal = stop.signal;
     const load = net === "mainnet" ? loadMainnetRecords(signal).then((rec) => ({ rec, live: true })) : loadRecords();
-    load.then(
-      ({ rec, live }) => {
+    // the Stewards board's liveness and capital (testnet; the mainnet list has none)
+    const boardP = route === "stewards" && net !== "mainnet" ? loadBoard() : Promise.resolve(null);
+    Promise.all([load, boardP]).then(
+      ([{ rec, live }, board]) => {
         if (gone || signal.aborted) return;
         root.innerHTML =
           bar +
-          (route === "positions" ? positionsPage(rec, live) : route === "rescues" ? rescuesPage(rec, live, recorded) : route === "claims" ? claimsPage(rec, live) : route === "stewards" ? stewardsPage(rec, live) : overviewPage(rec, live, recorded));
+          (route === "positions" ? positionsPage(rec, live) : route === "rescues" ? rescuesPage(rec, live, recorded) : route === "claims" ? claimsPage(rec, live) : route === "stewards" ? stewardsPage(rec, live, board) : overviewPage(rec, live, recorded));
         bind();
         wire(root, signal);
         if (route === "positions") wireProtections(root, rec.rescues, signal);

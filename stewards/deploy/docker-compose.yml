@@ -13,6 +13,12 @@ x-bot: &bot
   restart: always
   environment:
     STEAD_EVM: sepolia
+    # testnet: positions that sit still are proven every 4 hours, not every 10-30 min (each proof
+    # costs the reporter NEAR); a move of 1 bp or a drop under the trigger still means 1 a minute
+    KEEPER_PROOF_IDLE_MIN: "240"
+    KEEPER_PROOF_STILL_MIN: "240"
+    # the last position still holding funds on this retired contract: no more paid proofs for it
+    KEEPER_NO_PROOF_POSITIONS: "12"
     NEAR_CREDENTIALS_DIR: /secrets/near
     KEEPER_INTERVAL_MS: "6000"
     STEWARD_INTERVAL_MS: "5000"

@@ -4,7 +4,7 @@
 // is decorative (aria-hidden or a re-run of a still layout), hard-edged (steps()), driven by native
 // scroll and IntersectionObserver with no continuous loop, and absent or still under reduced motion.
 import { rollNumbers } from "./stead-ambience.js";
-import { CODE } from "../board/model";
+import { tileHtml } from "../board/model";
 import type { StewardId } from "../../../stewards/src/rescuelog";
 
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -31,7 +31,7 @@ const level = (hf: number) => clamp((hf - HF_LO) / (HF_HI - HF_LO)) * 100;
 
 export function mountPageHf(root: HTMLElement): () => void {
   if (reduced()) return () => {};
-  const tile = (s: StewardId) => `<span class="st-tile st-tile--22" style="--sc: var(--st-steward-${s})">${CODE[s]}</span>`;
+  const tile = (s: StewardId) => tileHtml(s, 22);
   const host = document.createElement("div");
   host.innerHTML = `
     <div class="st-pagehf" aria-hidden="true">

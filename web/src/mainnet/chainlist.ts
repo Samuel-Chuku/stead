@@ -4,8 +4,9 @@
 // read from that chain. A row opens the rescue's full flow, the same timeline as the position
 // dashboard's protections. The public NEAR RPCs are rate-limited: pages are read one after another,
 // gently, and a finished rescue is kept (in memory and in this browser) and never read again.
+import { stewardOf } from "../../../stewards/src/rescuelog";
 import { NETS, rescueFlow, OUTCOME_WORD, units, type ClaimView, type RescueView } from "../own/net";
-import { CODE } from "../board/model";
+import { tileHtml } from "../board/model";
 import { icon } from "../icons";
 import { chainRuns, claimIdsOf, proofBlocks, readFrom, trailRescueIds, type ChainRow } from "./chainruns";
 import { dialogHtml, flowSeq } from "./runs";
@@ -27,10 +28,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
   });
 const ext = (href: string, label: string) => `<a class="st-textlink st-extlink" href="${href}" target="_blank" rel="noopener">${label}${icon("external", 13)}</a>`;
 const contractLink = () => ext(`https://nearblocks.io/address/${net.contract}`, `<span class="st-mono">${net.contract}</span>`);
-const tile = (acct: string, size = 22) => {
-  const id = acct.split(".")[0];
-  return id in CODE ? `<span class="st-tile st-tile--${size}" style="--sc: var(--st-steward-${id})" aria-hidden="true">${CODE[id as keyof typeof CODE]}</span>` : "";
-};
+const tile = (acct: string, size = 22) => (acct ? tileHtml(stewardOf(acct) ?? acct, size) : "");
 const glyph = (d: string, size: number, cls = "") => `<svg aria-hidden="true" class="${cls}" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 const weth = (v: bigint | string) => units(v, C.decimals, 6);
 

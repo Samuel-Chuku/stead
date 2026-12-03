@@ -1,0 +1,30 @@
+# Your own Stead steward on testnet, on your own machine. Make its key first (one of the two):
+#   - the site's Run a steward page (downloads .env.swarm), or
+#   - cd stewards && npx tsx scripts/steward-init.ts <name> <patient|swift|deep|pool>
+# then put .env.swarm at the repo root and start it from there:
+#   docker compose -f stewards/deploy/docker-compose.swarm.yml up -d --build
+#   docker compose -f stewards/deploy/docker-compose.swarm.yml logs -f
+# The key stays in .env.swarm on this machine. EVM transactions are signed by NEAR's MPC network for
+# the steward's NEAR account (its home address): there is no EVM key.
+name: stead-swarm
+
+services:
+  steward:
+    build:
+      context: ../..
+      dockerfile: stewards/deploy/Dockerfile
+    image: stead-swarm:local
+    restart: always
+    command: ["scripts/steward.ts"]
+    volumes:
+      - ../../.env.swarm:/app/.env:ro
+      - swarm-logs:/app/stewards/logs
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    mem_limit: 384m
+
+volumes:
+  swarm-logs: {}

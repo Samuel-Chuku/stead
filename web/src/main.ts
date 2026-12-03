@@ -126,7 +126,7 @@ function setBoardMode(m: BoardMode) {
   fill("live");
 }
 
-type Route = "overview" | "how" | "live" | "try" | "borrow" | "mainnet" | "rescues" | "positions" | "stewards" | "claims" | "proofs";
+type Route = "overview" | "how" | "live" | "try" | "borrow" | "mainnet" | "rescues" | "positions" | "stewards" | "run" | "claims" | "proofs";
 
 const NAV: { id: Route; label: string; icon: IconName }[] = [
   { id: "overview", label: "Overview", icon: "overview" },
@@ -138,6 +138,7 @@ const NAV: { id: Route; label: string; icon: IconName }[] = [
   { id: "rescues", label: "Rescues", icon: "rescues" },
   { id: "positions", label: "Positions", icon: "positions" },
   { id: "stewards", label: "Stewards", icon: "stewards" },
+  { id: "run", label: "Run a steward", icon: "stewards" },
   { id: "claims", label: "Claims", icon: "claims" },
   { id: "proofs", label: "Proofs", icon: "proofs" },
 ];
@@ -153,6 +154,7 @@ const PAGES: Record<Route, { label: string; title: string; body: string }> = {
   rescues: { label: "RESCUES", title: "Rescues", body: "Each rescue with its timeline, cost chart, auction results, claims and proofs." },
   positions: { label: "POSITIONS", title: "Positions", body: "Protected positions and their health factors, each with its evidence mark." },
   stewards: { label: "STEWARDS", title: "Stewards", body: "The five example strategies, their bids and their claims. Anyone can register a steward." },
+  run: { label: "RUN A STEWARD", title: "Run a steward", body: "" },
   claims: { label: "CLAIMS", title: "Claims", body: "Open claims with their buy-back windows, and the claims bought back or settled." },
   proofs: { label: "PROOFS", title: "Proofs", body: "Every verified reading and every transaction behind a rescue, linked to its record." },
 };
@@ -375,6 +377,17 @@ function fill(r: Route) {
     void import("./own/polyfill")
       .then(() => import("./borrow/page"))
       .then((m) => (gone ? undefined : (stop = m.mountBorrow(content))));
+  } else if (r === "run") {
+    content.innerHTML = `<section class="st-panel st-page" aria-busy="true"><div class="st-label">RUN A STEWARD</div><p class="st-empty">Loading the wallet tools…</p></section>`;
+    let stop = () => {};
+    let gone = false;
+    unmount = () => {
+      gone = true;
+      stop();
+    };
+    void import("./own/polyfill")
+      .then(() => import("./run/page"))
+      .then((m) => (gone ? undefined : (stop = m.mountRun(content))));
   } else if (r === "mainnet") {
     unmount = mountMainnet(content);
   } else if (r === "proofs") {

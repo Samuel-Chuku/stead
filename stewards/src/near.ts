@@ -1,5 +1,5 @@
 // Thin NEAR helpers over near-api-js 7: views, calls with tx hash + events + return value.
-import { Account, JsonRpcProvider, actions } from "near-api-js";
+import { Account, JsonRpcProvider, PublicKey, actions } from "near-api-js";
 import { cfg, nearKey } from "./config.js";
 import { isNonceUsed, sendSigned, type TxNode } from "./txsend.js";
 import { hostOf, nodeOrder } from "./rpcs.js";
@@ -231,6 +231,19 @@ export async function call<T = unknown>(signer: string, method: string, args: Re
   }
   tell({ ...sent, hash: res.transaction.hash, ok: true });
   return { hash: res.transaction.hash, value, events, logs };
+}
+
+/** Create a sub-account of `parent` with one full-access key and some NEAR, in one transaction (the
+ *  swarm desk). Signed once and resent as the same bytes through gateway errors, like call(). */
+export async function createSubAccount(parent: string, newAccount: string, publicKey: string, yocto: bigint): Promise<string> {
+  if (!newAccount.endsWith("." + parent)) throw new Error(`${newAccount} is not a sub-account of ${parent}`);
+  const acc = account(parent);
+  const sign = () => acc.createSignedTransaction({ receiverId: newAccount, actions: [actions.createAccount(), actions.transfer(yocto), actions.addFullAccessKey(PublicKey.fromString(publicKey))] });
+  const signed = await withRetry(sign, 8, true);
+  const res: any = await sendSigned(signed, parent, txNodes, "FINAL");
+  const failure = [res.transaction_outcome, ...(res.receipts_outcome ?? [])].map((o: any) => o.outcome.status?.Failure).find(Boolean) ?? res.status?.Failure;
+  if (failure) throw Object.assign(new Error(JSON.stringify(failure).slice(0, 200)), { hash: res.transaction.hash });
+  return res.transaction.hash;
 }
 
 export const explorer = (hash: string) => `https://${cfg.nearNetwork === "mainnet" ? "" : "testnet."}nearblocks.io/txns/${hash}`;

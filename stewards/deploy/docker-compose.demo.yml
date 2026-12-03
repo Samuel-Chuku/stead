@@ -15,6 +15,10 @@ x-bot: &bot
   restart: always
   environment:
     STEAD_EVM: sepolia
+    # testnet: positions that sit still are proven every 4 hours, not every 10-30 min (each proof
+    # costs the reporter NEAR); a move of 1 bp or a drop under the trigger still means 1 a minute
+    KEEPER_PROOF_IDLE_MIN: "240"
+    KEEPER_PROOF_STILL_MIN: "240"
     NEAR_CONTRACT_ID: sepolia-demo.steadfi.testnet
     # market 1: Sepolia LINK/DAI (800k gas cap; an account's first Aave borrow needs ~514k);
     # market 2: WBTC/DAI (8-decimal collateral, 600k cap). Pick with DEMO_MARKET_ID at `up` time.
@@ -83,11 +87,32 @@ services:
       MAINNET_PANEL_URL: http://mainnet-panel:8787
       # every finished rescue, recorded once from the chains, for its own page
       ARCHIVE_DIR: /app/state-feed/rescues
+      # stewards' signed status reports (the Stewards board) and the swarm desk behind /swarm/*
+      SWARM_STATE_FILE: /app/state-feed/swarm-reports.json
+      SWARM_DESK_URL: http://swarm-desk:8790
     # only the testnet node URL (QUICKNODE_NEAR_TESTNET_URL): no keys
     volumes:
       - /opt/stead/secrets-live/.env:/app/.env:ro
       - /opt/stead/state-feed:/app/state-feed
     mem_limit: 256m
+  # creates swarm steward accounts (<name>-<strategy>.swarm.steadfi.testnet) for people who run their
+  # own steward; holds only swarm.steadfi.testnet's key (testnet), never a steward's
+  swarm-desk:
+    <<: *bot
+    image: stead-live:local
+    command: ["scripts/swarm-desk.ts", "--port", "8790", "--host", "0.0.0.0"]
+    environment:
+      STEAD_EVM: sepolia
+      NEAR_CONTRACT_ID: multi.steadfi.testnet
+      NEAR_CREDENTIALS_DIR: /secrets/near
+      SWARM_DESK_STATE: /app/state-swarm/desk.json
+      SWARM_ALLOWED_ORIGINS: https://app.usestead.xyz,https://usestead.xyz
+    volumes:
+      # the feed's settings file: node URLs only, no keys
+      - /opt/stead/secrets-live/.env:/app/.env:ro
+      - /opt/stead/secrets-swarm/near:/secrets/near:ro
+      - /opt/stead/state-swarm:/app/state-swarm
+    mem_limit: 192m
   # starts a real testnet rescue on a demo borrower's position when a visitor clicks; holds only
   # the two demo borrowers' NEAR keys, their Sepolia payout keys and the reserve wallet's key
   demo-runner:

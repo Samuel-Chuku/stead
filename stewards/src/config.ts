@@ -2,12 +2,13 @@
 // Secrets are read here and never printed.
 import { readFileSync, existsSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { routingPlan } from "./rpcs.js";
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const ENV_FILE = join(REPO, ".env");
+/** The settings file: `.env` at the repo root, or STEAD_ENV_FILE (a swarm steward's `.env.swarm`). */
+const ENV_FILE = process.env.STEAD_ENV_FILE ? resolve(process.env.STEAD_ENV_FILE) : join(REPO, ".env");
 
 /** `.env` lines: `KEY=value`, `export KEY=value`, quoted values kept whole; an unquoted value ends at an
  *  inline comment (whitespace then `#`), so a note after a key never becomes part of a URL. */
@@ -30,7 +31,7 @@ const fileEnv = existsSync(ENV_FILE) ? parseEnv(readFileSync(ENV_FILE, "utf8")) 
 /** RPC node lists built from the provider keys (rpcs.ts); a name set directly in .env wins. */
 const plan = routingPlan((n) => process.env[n] || fileEnv[n] || undefined);
 /** A setting: the environment, then .env, then the RPC plan. */
-const setting = (n: string): string | undefined => [process.env[n], fileEnv[n], plan[n]].find((x) => x !== undefined && x !== "");
+export const setting = (n: string): string | undefined => [process.env[n], fileEnv[n], plan[n]].find((x) => x !== undefined && x !== "");
 /** EVM side: "fork" (a local anvil copy), "sepolia" (testnet), "ethereum" (mainnet, real funds),
  *  "base-sepolia" (testnet), "base" (Base mainnet, real funds), "arbitrum-sepolia" (testnet) or
  *  "arbitrum" (Arbitrum One, real funds). */
@@ -174,6 +175,9 @@ export const stewardAccount = (n: StewardName) => `${n}.${env("STEWARD_ACCOUNT_P
 
 /** NEAR full-access key from the legacy keychain, as `ed25519:...`. Never printed. */
 export function nearKey(accountId: string): string {
+  // a swarm steward's key can sit in .env (NEAR_PRIVATE_KEY), for its own account only
+  const own = setting("NEAR_PRIVATE_KEY");
+  if (own && accountId === setting("STEWARD_ACCOUNT")) return own;
   const f = join(cfg.credentialsDir, `${accountId}.json`);
   if (!existsSync(f)) throw new Error(`no NEAR credentials for ${accountId} in ${cfg.credentialsDir}`);
   const j = JSON.parse(readFileSync(f, "utf8"));

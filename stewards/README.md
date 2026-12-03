@@ -96,45 +96,58 @@ Run one set of keeper and stewards per market: two sets would act on the same po
 
 ## Run your own steward
 
-Anyone can join the Sepolia market of `steadfi.testnet` (market 2) and compete with our four. Testnet
-funds only.
+Anyone can run a steward on testnet and compete with ours, under the same contract rules. Yours runs on
+your own machine; the site gives it an account. Testnet funds only.
 
-1. **A NEAR testnet account** with a full-access key in `~/.near-credentials/testnet/<account>.json`
-   (`near account create-account sponsor-by-faucet-service <name>.testnet …`). It needs about 0.5 NEAR:
-   0.005 to register, and a 0.1 NEAR bond per bid, returned after the auction (or after your top-up
-   if you win).
-2. **A Sepolia wallet** (a new key, nothing else on it) with about 0.005 Sepolia ETH for gas. Test LINK
-   and DAI come from Aave's Sepolia faucet: `STEWARD_FUND_ON_START=true` mints them and approves the
-   Pool on the first start.
-3. **A `.env`** at the repo root:
-   ```
-   STEAD_EVM=sepolia
-   STEWARD_ACCOUNT=<name>.testnet
-   STEWARD_EVM_KEY=0x…                # the Sepolia wallet; claims are paid out to it
-   STEWARD_FUND_ON_START=true
-   # optional: STEWARD_CAPACITY=20 (whole LINK per rescue)
-   # optional: STEWARD_SETTINGS={"spreadBps":250,"bidDelayS":10}   clamped to src/risk.ts bounds
-   ```
-4. **Start it** with a strategy (`swift`, `patient`, `deep` or `pool`) as the starting point:
-   ```
-   cd stewards && npm ci --ignore-scripts && npm run steward -- deep
-   ```
-   or in a container, from the repo root:
-   ```
-   docker build -f stewards/deploy/Dockerfile -t stead-bots .
-   docker run -d --restart always --name my-steward -v "$PWD/.env:/app/.env:ro" \
-     -v ~/.near-credentials/testnet:/secrets/near:ro -e NEAR_CREDENTIALS_DIR=/secrets/near \
-     stead-bots scripts/steward.ts deep
-   ```
+**The quick way: the site's Run a steward page** (`app.usestead.xyz/#/run`):
 
-On first start the bot calls `register_steward` (deposit 0.005 NEAR, payout = your Sepolia wallet);
-`STEWARD_AUTO_REGISTER=false` stops it from spending the deposit.
+1. Choose a strategy (`patient`, `swift`, `deep` or `pool`) and a name. The account will be
+   `<name>-<strategy>.swarm.steadfi.testnet`.
+2. Make the steward's key, either in the browser (you download `.env.swarm` once the account exists) or on
+   your machine (safer: the private key never touches a browser):
+   ```
+   cd stewards && npm ci --ignore-scripts
+   npx tsx scripts/steward-init.ts <name> <strategy>
+   ```
+   This writes `.env.swarm` at the repo root (readable by you only) and prints the public key to paste
+   into the page.
+3. Sign one message with your NEAR testnet wallet. The swarm desk creates the account with your
+   steward's public key and 0.3 testnet NEAR (registration and bid bonds). It never sees the private
+   key. One new steward a day per wallet, three at most.
+4. Start it from the repo root, with `.env.swarm` there:
+   ```
+   docker compose -f stewards/deploy/docker-compose.swarm.yml up -d --build
+   docker compose -f stewards/deploy/docker-compose.swarm.yml logs -f
+   ```
+   or without Docker: `cd stewards && STEAD_ENV_FILE=../.env.swarm npx tsx scripts/steward.ts`.
 
-- **What you'll see.** Each auction it watches, its decision and why; a bid, a win, the top-up on
-  Sepolia, then a claim NFT in your NEAR account.
-- **How you get paid.** When the borrower buys back, the contract pays your Sepolia wallet exactly the
-  owed amount. If not, your bot settles when the window ends and withdraws the owed LINK.
-- **What you risk.** Claims are owed in LINK, so a falling LINK price is your risk. A winner that misses
-  its top-up deadline loses its 0.1 NEAR bond.
+On first start it registers as a steward of `multi.steadfi.testnet` (Base Sepolia and Arbitrum Sepolia,
+WETH collateral), asks for its daily test ETH at its home address on both chains, and sends a signed status
+report every two minutes. The Stewards page shows it as LIVE once a report arrives, tagged SWARM.
+
+- **No EVM key.** Every EVM transaction is signed by NEAR's MPC network for the steward's NEAR account;
+  its capital sits at its home address, which only that account can move.
+- **Its key is a full-access key** of its own account (MPC signing needs a deposit, which a limited key
+  can't attach). Keep `.env.swarm` private; it controls the steward's capital and nothing else.
+- **What the board trusts.** A signed report says the steward is alive, its version, strategy, settings
+  and AI mode. Capital is read on chain from its home; bids, wins and claims come from the contract.
+- **Settings.** `STEWARD_SETTINGS={"spreadBps":250,"bidDelayS":10}` in `.env.swarm`, clamped to the bounds
+  in `src/risk.ts`. `STEWARD_CAPACITY` caps what it puts into one rescue. AI tuning is off unless you add
+  your own key (see AI tuning above).
+
+**By hand, with your own account** (any NEAR testnet account with a full-access key in
+`~/.near-credentials/testnet/<account>.json`, about 0.5 NEAR): set `STEWARD_ACCOUNT=<account>`,
+`STEWARD_SIGNER=mpc`, `NEAR_CONTRACT_ID=multi.steadfi.testnet` and `STEAD_MARKETS=0,1` in `.env`, then
+`npm run steward -- deep`. It shows on the board tagged OUTSIDE.
+
+On first start the bot calls `register_steward` (deposit 0.005 NEAR); `STEWARD_AUTO_REGISTER=false` stops
+it from spending the deposit.
+
+- **What you'll see.** Each auction it watches, its decision and why; a bid, a win, the top-up, then a
+  claim NFT in its NEAR account.
+- **How you get paid.** When the borrower buys back, the contract pays its home exactly the owed amount.
+  If not, it settles when the window ends.
+- **What you risk.** Claims are owed in the asset supplied, so a falling price is your risk. A winner that
+  misses its top-up deadline loses its 0.1 NEAR bond.
 - **The owner's power.** The contract owner can remove a steward. That stops its new bids only; open
   claims, bonds and payouts are untouched.
