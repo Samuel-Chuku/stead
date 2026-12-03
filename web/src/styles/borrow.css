@@ -91,7 +91,7 @@
 /* ── cards: your home (sage) and the Aave position (ink) are told apart at a glance ── */
 .st-bw-card { padding: 0 16px 16px; }
 .st-bw-cardhead { display: flex; align-items: center; gap: 8px; margin: 0 -16px 4px; padding: 8px 16px; border-bottom: var(--st-border); font: 600 11px var(--st-font-head); letter-spacing: var(--st-tracking-label); }
-.st-bw-cardhead--home { background: var(--st-brand); color: #1D1F1C; }
+.st-bw-cardhead--home { background: var(--st-brand); color: var(--st-ink); }
 .st-bw-cardhead--pos { background: var(--st-ink); color: var(--st-panel); }
 .st-bw-card > .st-label:first-child { margin-top: 12px; }
 .st-bw-aave { display: inline-block; font: 700 10px/1 var(--st-font-head); letter-spacing: .08em; padding: 3px 5px; background: #B6509E; color: #FFFFFF; }

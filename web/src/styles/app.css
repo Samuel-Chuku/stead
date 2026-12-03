@@ -233,3 +233,4 @@ select optgroup { font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .st-reading-lamp, .st-ghost { animation: none; } }
 /* an in-page reading line: the lamp, in sentence case */
 .st-reading--inline { font: 500 14px var(--st-font-head); letter-spacing: 0; padding: 8px 0; }
+.st-reading--mono { font: 500 12px var(--st-font-mono); padding: 0; display: inline-flex; }

@@ -13,6 +13,7 @@ import { aTokenOf, debtTokenOf } from "./net";
 import { BORROW_NET, borrowForHf, buybackSend, gasReserveWei, homeTx, payloadOf, signedHomeTx, MIN_BORROW_HF, evmTxLink, minBorrowHf, type Net } from "./logic";
 import { accountData, broadcast, callResult, evm, homeFees, homeOf, mpcSign, nativeBalance, steadView, tokenBalance } from "./net";
 import { openFund } from "./fund";
+import { readMarkets, readPositions, recall, remember } from "./reads";
 import { openHomeWallet } from "./homewallet";
 import { positionGasLimit } from "../../../stewards/src/gaslimits";
 import { homeTransferGas } from "../../../stewards/src/gaslimits";
@@ -274,20 +275,20 @@ export function mountBorrow(root: HTMLElement): () => void {
     const c = chainOfMarket() ? chainByKey(chainOfMarket()!) : null;
     const bals = homeBals
       ? `<ul class="st-bw-hbals">${homeBals.map((b) => `<li>${tokenMark(b.symbol, 18)}<span>${fmt(b.value, b.decimals, 4)}</span><small>${esc(b.symbol)}</small></li>`).join("")}</ul>`
-      : `<p class="st-bw-quiet">Reading balances…</p>`;
+      : `<p class="st-reading st-reading--inline"><span class="st-reading-lamp" aria-hidden="true"></span>Reading balances</p>`;
     const mine = (positions ?? []).filter((p) => p.market_id === marketId);
     left.innerHTML = `<div class="st-bw-card st-bw-home-card">
         <div class="st-bw-cardhead st-bw-cardhead--home">${icon("near", 14)}<span>YOUR HOME ADDRESS</span></div>
         <p class="st-bw-acct">${esc(account)}</p>
-        <p class="st-mono st-bw-addr" title="${home ?? ""}">${home ? esc(home) : "deriving…"}</p>
+        <p class="st-mono st-bw-addr" title="${home ?? ""}">${home ? esc(home) : `<span class="st-reading st-reading--inline st-reading--mono"><span class="st-reading-lamp" aria-hidden="true"></span>deriving from NEAR's MPC network</span>`}</p>
         ${home ? `<button class="st-bw-hbalrow" data-homewallet aria-label="Open your home wallet"><span class="st-label">${esc((c?.name ?? "").toUpperCase())} BALANCES</span>${bals}</button>` : ""}
         <button class="st-bw-btn st-cut" data-homewallet ${home ? "" : "disabled"}>${icon("external", 12)} DEPOSIT OR WITHDRAW</button>
       </div>
       <div class="st-bw-card">
         <div class="st-label">CHAIN</div>
-        ${markets ? chainPicker(markets) : `<p class="st-bw-quiet">Reading markets…</p>`}
+        ${markets ? chainPicker(markets) : `<p class="st-reading st-reading--inline"><span class="st-reading-lamp" aria-hidden="true"></span>Reading the markets</p>`}
         <div class="st-label">YOUR AAVE POSITIONS</div>
-        ${positions === null ? `<p class="st-bw-quiet">Reading positions…</p>` : mine.length ? `<ul class="st-bw-plist">${mine.map((p) => `<li class="st-bw-prow"><button data-pos="${p.id}" aria-pressed="${p.id === selected}"><span class="st-bw-aave">AAVE</span> #${p.id} <span class="st-mono">${short(p.evm_address)}</span>${p.active_auction !== null ? `<span class="st-bw-pflag">AUCTION</span>` : p.open_rescues.length ? `<span class="st-bw-pflag">CLAIM OPEN</span>` : ""}</button><button class="st-bw-peekbtn st-cut" data-peek="${p.id}" aria-label="Peek at position #${p.id}">PEEK</button></li>`).join("")}</ul>` : `<p class="st-bw-quiet">None on this chain yet.</p>`}
+        ${positions === null ? `<p class="st-reading st-reading--inline"><span class="st-reading-lamp" aria-hidden="true"></span>Reading your positions</p>` : mine.length ? `<ul class="st-bw-plist">${mine.map((p) => `<li class="st-bw-prow"><button data-pos="${p.id}" aria-pressed="${p.id === selected}"><span class="st-bw-aave">AAVE</span> #${p.id} <span class="st-mono">${short(p.evm_address)}</span>${p.active_auction !== null ? `<span class="st-bw-pflag">AUCTION</span>` : p.open_rescues.length ? `<span class="st-bw-pflag">CLAIM OPEN</span>` : ""}</button><button class="st-bw-peekbtn st-cut" data-peek="${p.id}" aria-label="Peek at position #${p.id}">PEEK</button></li>`).join("")}</ul>` : `<p class="st-bw-quiet">None on this chain yet.</p>`}
         <button class="st-bw-btn${mine.length ? " st-bw-btn--ghost" : ""} st-cut" data-open ${readOnly() || !markets ? "disabled" : ""}>${mine.length ? "OPEN ANOTHER POSITION" : "OPEN A POSITION"}</button>
       </div>`;
     for (const b of left.querySelectorAll<HTMLButtonElement>("[data-homewallet]")) b.onclick = () => home && account && openHomeWallet({ net, account, home, onDone: () => void quietRefresh() });
@@ -413,6 +414,11 @@ export function mountBorrow(root: HTMLElement): () => void {
       if (hb) hb.innerHTML = "";
       return void (right.innerHTML = "");
     }
+    if ((positions === null || markets === null) && !p) {
+      if (hb) hb.innerHTML = "";
+      right.innerHTML = `<div class="st-bw-card st-bw-pos-card" aria-busy="true"><div class="st-bw-cardhead st-bw-cardhead--pos"><span class="st-bw-aave">AAVE</span><span>POSITION</span></div><div class="st-ghosts" aria-hidden="true"><div class="st-ghost-row"><i class="st-ghost" style="--h:20px"></i></div><div class="st-ghost-grid">${'<i class="st-ghost" style="--h:84px"></i>'.repeat(4)}</div><div class="st-ghost-row st-ghost-buttons">${'<i class="st-ghost" style="--h:44px"></i>'.repeat(4)}</div></div></div>`;
+      return;
+    }
     if (!p || !m) {
       if (hb) hb.innerHTML = "";
       right.innerHTML = `<div class="st-bw-card st-bw-pos-card"><div class="st-bw-cardhead st-bw-cardhead--pos"><span class="st-bw-aave">AAVE</span><span>POSITION</span></div><p class="st-bw-quiet">Open a position, or pick one on the left.</p></div>`;
@@ -492,7 +498,7 @@ export function mountBorrow(root: HTMLElement): () => void {
 `;
     root.querySelector<HTMLElement>("[data-histbox]")!.innerHTML = `<div class="st-bw-card st-bw-hist">
       <div class="st-label">HISTORY · POSITION #${p.id}</div>
-      ${hist === null || histFor !== p.id ? `<p class="st-bw-quiet">Reading the history…</p>` : hist.length ? `<ol class="st-bw-histlist">${hist.slice(0, histAll ? 200 : 6).map(histRow).join("")}</ol>${hist.length > 6 ? `<button class="st-bw-btn st-bw-btn--ghost st-cut" data-histmore>${histAll ? "SHOW LESS" : `SHOW ALL ${hist.length}`}</button>` : ""}` : `<p class="st-bw-quiet">Nothing yet.</p>`}
+      ${hist === null || histFor !== p.id ? `<p class="st-reading st-reading--inline"><span class="st-reading-lamp" aria-hidden="true"></span>Reading the history</p>` : hist.length ? `<ol class="st-bw-histlist">${hist.slice(0, histAll ? 200 : 6).map(histRow).join("")}</ol>${hist.length > 6 ? `<button class="st-bw-btn st-bw-btn--ghost st-cut" data-histmore>${histAll ? "SHOW LESS" : `SHOW ALL ${hist.length}`}</button>` : ""}` : `<p class="st-bw-quiet">Nothing yet.</p>`}
     </div>`;
     root.querySelector<HTMLButtonElement>("[data-histmore]")?.addEventListener("click", () => {
       histAll = !histAll;
@@ -868,39 +874,9 @@ export function mountBorrow(root: HTMLElement): () => void {
       boardStop = m.mountLive(box.querySelector<HTMLElement>("[data-board]")!, () => {}, "live", (r) => r.key === key);
     });
   }
-  let loadSeq = 0;
-  /** Full load (network or account changed). `keep` leaves the current screen up while it reads. */
-  async function load(keep = false) {
-    const seq = ++loadSeq;
-    paintNet();
-    const a = await nearAccount();
-    account = a && ((net === "mainnet") === a.endsWith(".near") || /^[0-9a-f]{64}$/.test(a)) ? a : viewAs;
-    if (!keep) paintLeft();
-    if (!account) return void (right.innerHTML = "");
-    if (!home) home = await homeOf(net, account).catch(() => null);
-    const ms: NonNullable<typeof markets> = [];
-    for (let i = 0; i < 12; i++) {
-      const m = await steadView<Omit<Market, "id"> | null>(net, "get_market", { market_id: i }).catch(() => null);
-      if (!m) break;
-      const ext = await steadView<MarketExt | null>(net, "get_market_ext", { market_id: i }).catch(() => null);
-      if (chainById(m.chain_id)?.rpcs.length) ms.push({ ...(m as Market), id: i, ext });
-    }
-    const ps: Position[] = [];
-    for (let i = 0, misses = 0; misses < 3 && i < 400; i++) {
-      // a failed read (rate limit) is retried; only a real "no position" counts toward the end
-      let p: Omit<Position, "id"> | null | undefined;
-      for (let t = 0; t < 4 && p === undefined; t++) p = await steadView<Omit<Position, "id"> | null>(net, "get_position", { position_id: i }).catch(async () => (await new Promise((r) => setTimeout(r, 1500 * (t + 1))), undefined));
-      if (p === undefined) throw new Error("NEAR RPC is busy: try again in a moment");
-      if (!p) {
-        misses++;
-        continue;
-      }
-      misses = 0;
-      if (p.owner === account) ps.push({ ...(p as Position), id: i });
-    }
-    if (seq !== loadSeq || !alive) return;
-    markets = ms;
-    positions = ps;
+  /** The market and position to show: ?market=/?pos= when given, else the first market with Aave's
+   *  gateway and the position with a rescue under way, else the newest one there. */
+  function pickDefaults(ms: NonNullable<typeof markets>, ps: Position[]) {
     // ?market=<id> (a link from Protect a position for one chain); else the first market with Aave's gateway
     const askedMarket = qs.has("market") ? Number(qs.get("market")) : NaN;
     if (marketId === null && ms.some((m) => m.id === askedMarket)) marketId = askedMarket;
@@ -911,6 +887,36 @@ export function mountBorrow(root: HTMLElement): () => void {
       const asked = Number(qs.get("pos"));
       selected = (qs.has("pos") ? here.find((p) => p.id === asked) : undefined)?.id ?? here.find((p) => p.active_auction !== null || p.open_rescues.length > 0)?.id ?? here[0]?.id ?? null;
     }
+  }
+  let loadSeq = 0;
+  /** Full load (network or account changed). `keep` leaves the current screen up while it reads. */
+  async function load(keep = false) {
+    const seq = ++loadSeq;
+    paintNet();
+    const a = await nearAccount();
+    account = a && ((net === "mainnet") === a.endsWith(".near") || /^[0-9a-f]{64}$/.test(a)) ? a : viewAs;
+    if (!keep) paintLeft();
+    if (!account) return void (right.innerHTML = "");
+    if (!keep) paintRight(); // the position's outline while the first reads are out
+    // what this browser saw last time draws at once; the reads below then replace it
+    const kept = recall(net, account);
+    if (kept && !keep && markets === null) {
+      home = home ?? kept.home;
+      markets = kept.markets;
+      positions = kept.positions;
+      pickDefaults(kept.markets, kept.positions);
+      paintLeft();
+      paintRight();
+      void readHome();
+      void readPosition();
+    }
+    if (!home) home = await homeOf(net, account).catch(() => null);
+    const [ms, ps] = await Promise.all([readMarkets(net), readPositions(net, account)]);
+    if (seq !== loadSeq || !alive) return;
+    remember(net, account, { home, markets: ms, positions: ps });
+    markets = ms;
+    positions = ps;
+    pickDefaults(ms, ps);
     paintLeft();
     paintRight();
     void readHome();
