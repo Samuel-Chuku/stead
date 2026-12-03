@@ -690,7 +690,7 @@
 .st-picker-filter { display: flex; flex-direction: column; gap: 10px; }
 .st-picker-filter .st-picker-group { gap: 6px; }
 .st-picker-pick { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: var(--st-border); border-radius: 0; background: var(--st-panel); color: var(--st-ink); font: 600 13px var(--st-font-head); cursor: pointer; }
-.st-picker-pick:hover:not(:disabled) { background: var(--st-inset); }
+.st-picker-pick:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--st-inset); }
 .st-picker-pick[aria-pressed="true"] { background: var(--st-ink); color: var(--st-panel); border-color: var(--st-ink); }
 .st-picker-pick:disabled { opacity: .4; cursor: default; }
 .st-picker-pick:focus-visible { outline: 2px solid var(--st-ink); outline-offset: 2px; }
@@ -703,3 +703,11 @@
 /* the list answers a filter change: rows step in from the top, a few at a time */
 .st-picker-list li { animation: st-rise 200ms steps(4, end) both; animation-delay: calc(var(--i, 0) * 22ms); }
 @media (prefers-reduced-motion: reduce) { .st-picker-list li { animation: none; } }
+
+/* the chains keep their own coloured chips (and the networks show theirs); a picked one sits in the ink frame */
+.st-picker-chainpick { padding: 0 10px 0 8px; }
+.st-picker-chainpick .st-chain { height: 24px; }
+.st-picker-pick[aria-pressed="true"]:hover { outline: 2px solid var(--st-ink); outline-offset: 2px; }
+.st-picker-marks { display: inline-flex; gap: 3px; }
+.st-picker-marks .st-chain { height: 20px; padding: 0 4px; gap: 0; }
+.st-picker-marks .st-chain > span:empty { display: none; }

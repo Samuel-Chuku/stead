@@ -3,7 +3,7 @@
 // and a row per recorded rescue (chain, outcome, winners, top-up in $, premiums, date). The rules
 // (filters, order, the default) are pure and live in ./controls.
 import { chainChip, chainHeading, chainOf } from "../chainchip";
-import { icon, type IconName } from "../icons";
+import { icon } from "../icons";
 import { tileHtml } from "./model";
 import { chainCounts, completed, NET_CHAINS, PICKER_START, pickerRows, PRESETS, realFunds, recordingChain, toggleChain, toggleNet, type PickerState, type PickNet, type Preset } from "./controls";
 import type { ReplayChoice } from "./view";
@@ -45,15 +45,15 @@ export function mountPicker(root: HTMLElement, list: ReplayChoice[], current: st
       <span class="st-picker-day">${esc(day(r.openedAtMs ?? 0))}</span>
     </button></li>`;
   };
-  // a chain button: its mark and name in ink (readable on and off), its count; picked = filled ink with a check
+  // a chain button: the chain's own coloured chip and its count; picked = an ink frame round it and a check
   const chainBtn = (k: string, n: number) => {
     const c = chainOf(k);
     const on = state.chains.includes(k);
-    return `<button type="button" class="st-picker-pick" data-chain="${k}" aria-pressed="${on}"${n ? "" : " disabled"}>${on ? icon("check", 14) : icon((c?.icon ?? "ethereum") as IconName, 14)}<span>${esc(c?.name ?? k)}</span><span class="st-picker-count">${n}</span></button>`;
+    return `<button type="button" class="st-picker-pick st-picker-chainpick" data-chain="${k}" aria-pressed="${on}" aria-label="${esc(c?.name ?? k)}, ${n} rescues"${n ? "" : " disabled"}>${on ? icon("check", 14) : ""}${chainChip(k)}<span class="st-picker-count">${n}</span></button>`;
   };
   const netBtn = (n: PickNet, counts: Map<string, number>) => {
     const on = state.nets.includes(n);
-    return `<button type="button" class="st-picker-pick st-picker-net" data-net="${n}" aria-pressed="${on}">${on ? icon("check", 14) : ""}<span>${n === "mainnet" ? "MAINNET" : "TESTNET"}</span><small>${n === "mainnet" ? "real funds" : "test funds"}</small><span class="st-picker-count">${counts.get(n) ?? 0}</span></button>`;
+    return `<button type="button" class="st-picker-pick st-picker-net" data-net="${n}" aria-pressed="${on}">${on ? icon("check", 14) : ""}<span class="st-picker-marks" aria-hidden="true">${NET_CHAINS[n].map((k) => chainChip(k, { label: "" })).join("")}</span><span>${n === "mainnet" ? "MAINNET" : "TESTNET"}</span><small>${n === "mainnet" ? "real funds" : "test funds"}</small><span class="st-picker-count">${counts.get(n) ?? 0}</span></button>`;
   };
   const showing = () =>
     state.chains.length ? state.chains.map((k) => chainOf(k)?.name ?? k).join(", ") : state.nets.length === 1 ? `every ${state.nets[0]} chain` : "every rescue, mainnet and testnet";
