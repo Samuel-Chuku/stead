@@ -31,8 +31,8 @@ export function aiMode(): Report["ai"] {
 }
 
 /** One signed report for this steward: its strategy, settings and markets as it holds them now. */
-export async function sendReport(label: string, account: string, strategy: string, settings: Record<string, number>, markets: number[]): Promise<boolean> {
-  const r: Report = { v: 1, account, contract: cfg.contract, atMs: Date.now(), version, strategy, settings, markets, ai: aiMode() };
+export async function sendReport(label: string, account: string, strategy: string, settings: Record<string, number>, markets: number[], extra: Pick<Report, "wallet" | "moves"> = {}): Promise<boolean> {
+  const r: Report = { v: 1, account, contract: cfg.contract, atMs: Date.now(), version, strategy, settings, markets, ai: aiMode(), ...(extra.wallet ? { wallet: extra.wallet } : {}), ...(extra.moves?.length ? { moves: extra.moves.slice(0, 3) } : {}) };
   try {
     const res = await fetch(`${feedUrl()}/swarm/report`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(signReport(nearKey(account), r)), signal: AbortSignal.timeout(10_000) });
     if (!res.ok && res.status !== 429) log(label, `status report not taken (${res.status}): ${(await res.text()).slice(0, 120)}`);
@@ -44,14 +44,14 @@ export async function sendReport(label: string, account: string, strategy: strin
 }
 
 /** A report every REPORT.everyMs; the first at once. Returns a function that sends now if due. */
-export function reporter(label: string, account: string, read: () => { strategy: string; settings: Record<string, number>; markets: number[] }) {
+export function reporter(label: string, account: string, read: () => { strategy: string; settings: Record<string, number>; markets: number[] } & Pick<Report, "wallet" | "moves">) {
   let lastAt = 0;
   return () => {
     if (!reportsOn() || Date.now() - lastAt < REPORT.everyMs) return;
     lastAt = Date.now();
     const s = read();
     // not taken (e.g. sent just before its registration landed): try again in a minute, not in REPORT.everyMs
-    void sendReport(label, account, s.strategy, s.settings, s.markets).then((ok) => {
+    void sendReport(label, account, s.strategy, s.settings, s.markets, { wallet: s.wallet, moves: s.moves }).then((ok) => {
       if (!ok) lastAt = Date.now() - REPORT.everyMs + 60_000;
     });
   };

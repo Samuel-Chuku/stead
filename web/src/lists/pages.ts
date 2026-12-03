@@ -264,9 +264,11 @@ const STRATEGY: Record<HouseId, string> = {
 export type BoardSteward = {
   account: string; tag: "STEAD" | "SWARM" | "OUTSIDE"; contracts: string[]; removed: boolean;
   liveness: "live" | "silent" | "no reports"; lastReportAtMs: number | null;
-  report: { strategy: string; settings: Record<string, number>; markets: number[]; ai: string; version: string } | null;
-  home: string | null; capital: { chain: string; eth: string; asset?: string; units?: string; decimals?: number; weth?: string }[]; capitalAtMs: number | null;
+  report: { strategy: string; settings: Record<string, number>; markets: number[]; ai: string; version: string; wallet?: string; moves?: BoardMove[] } | null;
+  home: string | null; wallet?: string | null; capital: { chain: string; eth: string; asset?: string; units?: string; decimals?: number; weth?: string }[]; capitalAtMs: number | null;
 };
+/** A move between its own chains, as the steward reports it (each transaction links to its chain). */
+export type BoardMove = { at: number; from: string; to: string; out: string; state: string; dep?: string; del?: string[]; ms?: number };
 export async function loadBoard(): Promise<BoardSteward[] | null> {
   try {
     const r = await fetch(`${feedUrl()}/stewards.json`, { signal: AbortSignal.timeout(6000), cache: "no-store" });
@@ -304,8 +306,27 @@ function capitalCell(b: BoardSteward | undefined): string {
   const total = [...per.values()].reduce((x, y) => x + y, 0n);
   if (!total && !other.length) return `<span class="st-item-main">none</span><span class="st-item-sub">nothing at its home</span>`;
   const chips = [...[...per].map(([k, v]) => chainChip(k, { label: eth(v.toString()) })), ...other.map((o) => chainChip(o.chain, { label: o.text }))].join("");
-  return `<span class="st-item-main">${total ? `${eth(total.toString())} ETH` : other.map((o) => esc(o.text)).join(", ")}</span><span class="st-item-sub st-capital-chips">${chips}</span>`;
+  const last = b.report?.moves?.[0];
+  const moved = last ? `<span class="st-item-sub st-capital-moved" title="${esc(MOVES_TIP)}">moved ${eth(last.out)} ETH to ${esc(CHAIN_WORD[moveChain(last.to)] ?? moveChain(last.to))} ${ago(last.at)}</span>` : "";
+  return `<span class="st-item-main">${total ? `${eth(total.toString())} ETH` : other.map((o) => esc(o.text)).join(", ")}</span><span class="st-item-sub st-capital-chips">${chips}</span>${moved}`;
 }
+// a move's chain from its asset key ("base-sepolia:ETH"), and a link to a hash on its chain (0x: an EVM
+// chain, else NEAR testnet)
+const moveChain = (k: string) => k.split(":")[0];
+const hashLink = (hash: string, evmChain: string) => {
+  const c = hash.startsWith("0x") ? CHAINS.find((x) => x.key === evmChain) : CHAINS.find((x) => x.key === "near-testnet");
+  const href = c?.explorer ? (c.id === null ? `https://${c.explorer.host}/txns/${hash}` : `https://${c.explorer.host}/tx/${hash}`) : null;
+  return href ? `<a class="st-textlink st-extlink" href="${href}" target="_blank" rel="noopener"><span class="st-mono">${esc(hash.slice(0, 10))}…</span>${icon("external", 12)}</a>` : `<span class="st-mono">${esc(hash.slice(0, 10))}…</span>`;
+};
+const MOVE_WORD: Record<string, string> = { delivered: "delivered", deposited: "on its way", timeout: "waiting on delivery", refunded: "refunded to its source", failed: "failed" };
+/** One move, in words: amount, from and to (as coloured chips), the outcome, and every transaction. */
+function moveLine(m: BoardMove): string {
+  const from = moveChain(m.from), to = moveChain(m.to);
+  const dest = (m.del ?? []).map((h) => hashLink(h, to)).join(" ");
+  return `<li class="st-move"><span class="st-move-what"><b>${eth(m.out)} ETH</b> ${chainChip(from)} to ${chainChip(to)}</span><span class="st-move-out">${esc(MOVE_WORD[m.state] ?? m.state)}${m.ms ? ` in ${Math.round(m.ms / 1000)} s` : ""} · ${ago(m.at)}</span><span class="st-move-txs">${m.dep ? `sent ${hashLink(m.dep, from)}` : ""}${dest ? ` · arrived ${dest}` : ""}</span></li>`;
+}
+const MOVES_NOTE = "NEAR Intents · testnet via Tidepool";
+const MOVES_TIP = "Tidepool: a community-run NEAR Intents testnet. One maker, custodial test bridges, test tokens only. Moves are reported by the steward; each transaction links to its chain.";
 const AI_WORD: Record<string, string> = { off: "off: the strategy's planner bids alone", own: "on, its own model", "near-ai-signed": "on, NEAR AI with signed answers" };
 function stewardsPage(rec: Records, live: boolean, board: BoardSteward[] | null) {
   const byAcct = new Map((board ?? []).map((b) => [b.account, b]));
@@ -335,8 +356,10 @@ function stewardsPage(rec: Records, live: boolean, board: BoardSteward[] | null)
         ...(id ? ([["Strategy", STRATEGY[id]]] as [string, string][]) : strategy ? ([["Strategy", `started as ${esc(strategy)}; its own settings below`]] as [string, string][]) : []),
         ...(b?.report ? ([["Settings", `<span class="st-mono">${esc(Object.entries(b.report.settings).map(([k, v]) => `${k} ${v}`).join(" · "))}</span>`], ["AI tuning", esc(AI_WORD[b.report.ai] ?? b.report.ai)], ["Version", `<span class="st-mono">${esc(b.report.version)}</span>`]] as [string, string][]) : []),
         ["Status", !b ? "the feed didn't answer" : b.removed ? "removed by the contract owner: no new bids; open claims still settle" : b.liveness === "live" ? `running: last signed report ${ago(b.lastReportAtMs!)}` : b.liveness === "silent" ? `no signed report since ${ago(b.lastReportAtMs!)}` : "registered; it has sent no signed report (an older version, or not running)"],
-        ["Capital", !b ? "—" : capital.length ? capital.map((c) => { const h = held(c); return `${CHAIN_WORD[c.chain] ?? c.chain}: ${eth(c.eth)} ETH${h.units !== "0" ? ` + ${tokenAmt(h.units, h.decimals)} ${esc(h.asset)}` : ""}`; }).join("<br>") + (b.capitalAtMs ? `<br><span class="st-quiet">read on chain from its home ${ago(b.capitalAtMs)}</span>` : "") : "none on Base Sepolia, Arbitrum Sepolia or Sepolia"],
+        ...(b?.report?.moves?.length ? ([[`Moves between chains <span class="st-quiet" title="${esc(MOVES_TIP)}">· ${MOVES_NOTE}</span>`, `<ol class="st-moves">${b.report.moves.map(moveLine).join("")}</ol>`]] as [string, string][]) : []),
+        ["Capital", !b ? "—" : capital.length ? capital.map((c) => { const h = held(c); return `${CHAIN_WORD[c.chain] ?? c.chain}: ${eth(c.eth)} ETH${h.units !== "0" ? ` + ${tokenAmt(h.units, h.decimals)} ${esc(h.asset)}` : ""}`; }).join("<br>") + (b.capitalAtMs ? `<br><span class="st-quiet">read on chain from its ${b.wallet ? "home and its own wallet" : "home"} ${ago(b.capitalAtMs)}</span>` : "") : "none on Base Sepolia, Arbitrum Sepolia or Sepolia"],
         ...(b?.home ? ([["Home address", `<span class="st-mono">${esc(b.home)}</span>`]] as [string, string][]) : []),
+        ...(b?.wallet ? ([["Own wallet", `<span class="st-mono">${esc(b.wallet)}</span><br><span class="st-quiet">it also signs with its own EVM key (on the Sepolia contracts); this wallet's balances are added to its capital</span>`]] as [string, string][]) : []),
         ["Claims", `${s.claimsOpen} open, ${s.claimsTotal} in all`],
         ["Last win", s.lastWinAtMs ? ago(s.lastWinAtMs) : "none yet"],
         ["Account", `<span class="st-mono">${esc(s.account)}</span>`],

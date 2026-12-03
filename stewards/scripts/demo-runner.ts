@@ -22,7 +22,7 @@ import { FAUCET, SPONSOR as SPONSORED, addReceipt, checkFaucet, checkSponsor, fr
 import { accountData, balance } from "../src/fork.js";
 import { marketAssets } from "../src/market.js";
 import { view } from "../src/near.js";
-import { DEMO, DEMO_KINDS, STEP_TEXT, BREAK_TEXT, allowancePerDay, checkTry, type RunTx, checkSigners, freshGate, refuelPlan, route, visitorOf, MAX_BODY, type Budget, type GateState, type Step } from "../src/demogate.js";
+import { DEMO, DEMO_KINDS, STEP_TEXT, BREAK_TEXT, allowancePerDay, checkTry, type RunTx, checkSigners, freshGate, type RunChain, refuelPlan, route, visitorOf, MAX_BODY, type Budget, type GateState, type Step } from "../src/demogate.js";
 import { DemoRun, tokenSource, type DemoSlot } from "../src/demorun.js";
 import { checkTestEthLimits, testEthOf, checkTestEthRequest, freshTestEth, recordTestEth, type TestEthState } from "../src/testeth.js";
 import { deriveHome, mpcAccount } from "../src/mpcsign.js";
@@ -31,6 +31,8 @@ import { sleep } from "../src/log.js";
 
 // testnets only: the demo signs and spends without anyone watching
 const DEMO_CHAINS = ["sepolia", "base-sepolia", "arbitrum-sepolia"] as const;
+/** This runner's EVM chain, as its run transactions record it. */
+const RUN_EVM = cfg.evm as Exclude<RunChain, "near">;
 if (!(DEMO_CHAINS as readonly string[]).includes(cfg.evm)) throw new Error(`run with STEAD_EVM set to one of ${DEMO_CHAINS.join(", ")}`);
 const EVM_NAME: Record<string, string> = { sepolia: "Sepolia", "base-sepolia": "Base Sepolia", "arbitrum-sepolia": "Arbitrum Sepolia" };
 /** This chain's demo sizes (Sepolia keeps the defaults) and its daily cap on top of the funds' pacing. */
@@ -193,8 +195,8 @@ async function drive(i: number) {
       say(`[slot ${i}] ${STEP_TEXT[s]}${d?.rescueId !== undefined ? ` · rescue ${d.rescueId}` : ""}${d?.tx ? ` · ${d.tx}` : ""}${d?.note ? ` · ${d.note}` : ""}`);
     },
     log: (m: string) => say(`[slot ${i}] ${m}`),
-    tx: (label: string, chain: "near" | "sepolia", hash: string) => {
-      (run().txs ??= []).push({ at: Date.now(), label, chain, hash, step: run().step });
+    tx: (label: string, chain: "near" | "evm", hash: string) => {
+      (run().txs ??= []).push({ at: Date.now(), label, chain: chain === "near" ? "near" : RUN_EVM, hash, step: run().step });
       save();
     },
   };
@@ -304,14 +306,14 @@ async function serveFaucet(body: string, origin: string | undefined, visitor: st
     recordFaucet(saved.faucet, Date.now(), v.near, v.evm, visitor);
     save();
     const A = await marketAssets();
-    const sent: { label: string; chain: "near" | "sepolia"; hash: string }[] = [];
+    const sent: { label: string; chain: RunChain; hash: string }[] = [];
     const n = await account(SPONSOR).transfer({ receiverId: v.near, amount: FAUCET.nearYocto });
     sent.push({ label: `${Number(FAUCET.nearYocto / 10n ** 20n) / 10_000} NEAR to ${v.near}`, chain: "near", hash: (n as any).transaction?.hash ?? (n as any).transaction_outcome?.id ?? "" });
     const h = await reserve.sendTransaction({ to: v.evm as Address, value: FAUCET.ethWei, account: reserve.account!, chain: reserve.chain });
     await pub.waitForTransactionReceipt({ hash: h });
-    sent.push({ label: `${Number(FAUCET.ethWei) / 1e18} Sepolia ETH`, chain: "sepolia", hash: h });
-    sent.push({ label: `${FAUCET.link / 10n ** 18n} ${A.cSym} (Aave's test faucet)`, chain: "sepolia", hash: await write(reserve, cfg.aave.faucet!, faucetAbi, "mint", [A.collateral, v.evm, FAUCET.link]) });
-    sent.push({ label: `${FAUCET.dai / 10n ** 18n} ${A.dSym} (Aave's test faucet)`, chain: "sepolia", hash: await write(reserve, cfg.aave.faucet!, faucetAbi, "mint", [A.debt, v.evm, FAUCET.dai]) });
+    sent.push({ label: `${Number(FAUCET.ethWei) / 1e18} Sepolia ETH`, chain: RUN_EVM, hash: h });
+    sent.push({ label: `${FAUCET.link / 10n ** 18n} ${A.cSym} (Aave's test faucet)`, chain: RUN_EVM, hash: await write(reserve, cfg.aave.faucet!, faucetAbi, "mint", [A.collateral, v.evm, FAUCET.link]) });
+    sent.push({ label: `${FAUCET.dai / 10n ** 18n} ${A.dSym} (Aave's test faucet)`, chain: RUN_EVM, hash: await write(reserve, cfg.aave.faucet!, faucetAbi, "mint", [A.debt, v.evm, FAUCET.dai]) });
     addReceipt((saved.receipts ??= {}), [`faucet:${v.near}`, `faucet:${v.evm.toLowerCase()}`], Date.now(), sent);
     save();
     say(`faucet ${v.near} ${v.evm}: ${sent.map((s) => s.hash.slice(0, 10)).join(" ")}`);
@@ -342,7 +344,7 @@ async function serveSponsor(body: string, origin: string | undefined, visitor: s
     const pos = p.evm_address as Address;
     const A = await marketAssets();
     const mint = async (token: Address, units: bigint) => write(reserve, cfg.aave.faucet!, faucetAbi, "mint", [token, pos, units]);
-    const sent: { label: string; chain: "near" | "sepolia"; hash: string }[] = [];
+    const sent: { label: string; chain: RunChain; hash: string }[] = [];
     if (v.what === "fund") {
       saved.faucet ??= freshFaucet();
       const [reserveWei, sponsorYocto] = await Promise.all([pub.getBalance({ address: reserve.address }), nearBalance(SPONSOR)]);
@@ -357,10 +359,10 @@ async function serveSponsor(body: string, origin: string | undefined, visitor: s
       if ((await pub.getBalance({ address: pos })) < SPONSORED.positionGasWei) {
         const h = await reserve.sendTransaction({ to: pos, value: SPONSORED.positionGasWei, account: reserve.account!, chain: reserve.chain });
         await pub.waitForTransactionReceipt({ hash: h });
-        sent.push({ label: "0.0015 Sepolia ETH to your position for its gas", chain: "sepolia", hash: h });
+        sent.push({ label: "0.0015 Sepolia ETH to your position for its gas", chain: RUN_EVM, hash: h });
       }
       const held = await balance(A.collateral, pos);
-      if ((await accountData(pos)).collateralBase === 0n && held < SPONSORED.collateral) sent.push({ label: `${(SPONSORED.collateral - held) / 10n ** 18n} ${A.cSym} into your position (Aave's test faucet)`, chain: "sepolia", hash: await mint(A.collateral, SPONSORED.collateral - held) });
+      if ((await accountData(pos)).collateralBase === 0n && held < SPONSORED.collateral) sent.push({ label: `${(SPONSORED.collateral - held) / 10n ** 18n} ${A.cSym} into your position (Aave's test faucet)`, chain: RUN_EVM, hash: await mint(A.collateral, SPONSORED.collateral - held) });
     } else if (v.what === "gas") {
       // a position whose address can't pay its next signed transaction's gas up front
       const eth = await pub.getBalance({ address: pos });
@@ -371,7 +373,7 @@ async function serveSponsor(body: string, origin: string | undefined, visitor: s
       save();
       const h = await reserve.sendTransaction({ to: pos, value: SPONSORED.gasTopUpWei, account: reserve.account!, chain: reserve.chain });
       await pub.waitForTransactionReceipt({ hash: h });
-      sent.push({ label: "0.002 Sepolia ETH to your position for its gas", chain: "sepolia", hash: h });
+      sent.push({ label: "0.002 Sepolia ETH to your position for its gas", chain: RUN_EVM, hash: h });
     } else if (v.what === "buyback") {
       const rid = p.open_rescues[0];
       if (rid === undefined) return { status: 409, json: { error: "no open claim to buy back" } };
@@ -383,7 +385,7 @@ async function serveSponsor(body: string, origin: string | undefined, visitor: s
       const held = await balance(A.collateral, pos);
       saved.sponsorDone[`buyback:${rid}`] = now;
       save();
-      if (owed > held) sent.push({ label: `Buy-back: exactly the ${Number((owed - held) / 10n ** 12n) / 1e6} ${A.cSym} owed, into your position`, chain: "sepolia", hash: await mint(A.collateral, owed - held) });
+      if (owed > held) sent.push({ label: `Buy-back: exactly the ${Number((owed - held) / 10n ** 12n) / 1e6} ${A.cSym} owed, into your position`, chain: RUN_EVM, hash: await mint(A.collateral, owed - held) });
     } else {
       if (p.active_auction !== null || p.open_rescues.length) return { status: 409, json: { error: "a rescue is still running on this position" } };
       const d = await accountData(pos);
@@ -392,7 +394,7 @@ async function serveSponsor(body: string, origin: string | undefined, visitor: s
       const held = await balance(A.debt, pos);
       saved.sponsorDone[`repay:${v.positionId}`] = now;
       save();
-      if (need > held) sent.push({ label: `${Number((need - held) / 10n ** 16n) / 100} ${A.dSym} into your position, to repay its debt`, chain: "sepolia", hash: await mint(A.debt, need - held) });
+      if (need > held) sent.push({ label: `${Number((need - held) / 10n ** 16n) / 100} ${A.dSym} into your position, to repay its debt`, chain: RUN_EVM, hash: await mint(A.debt, need - held) });
     }
     if (sent.length) {
       addReceipt((saved.receipts ??= {}), [v.what === "fund" ? `fund:${v.near}:${v.positionId}` : `${v.what}:${v.positionId}`], now, sent);

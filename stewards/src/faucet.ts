@@ -110,7 +110,7 @@ export function checkSponsor(body: string, origin: string | undefined, allowedOr
 }
 
 // ── receipts: what the faucet and the sponsor sent, so the visitor's page can show it on any device ──
-export type Sent = { label: string; chain: "near" | "sepolia"; hash: string };
+export type Sent = { label: string; chain: "near" | "sepolia" | "base-sepolia" | "arbitrum-sepolia"; hash: string };
 /** "faucet:<near>" / "faucet:<evm>" / "fund:<near>:<position>" / "buyback:<position>" / "repay:<position>" → sends. */
 export type Receipts = Record<string, { at: number; sent: Sent[] }>;
 export const RECEIPT_KEEP_MS = 7 * 86_400_000;

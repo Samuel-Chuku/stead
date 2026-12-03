@@ -4,7 +4,7 @@ import { executeMove, guard, type Limits, type MoveDeps, type MoveRecord, type M
 import { quote as askQuote, type Quote, type QuoteRequest } from "../src/quoter.js";
 import { venueFor, ONECLICK_VENUE, TIDEPOOL_VENUE } from "../src/venue.js";
 import { assetByKey, type Inventory } from "../src/treasury.js";
-import { Rebalancer, rebalancePlan, DEFAULT_REBALANCE, type RebalanceCfg } from "../src/rebalance.js";
+import { Rebalancer, rebalancePlan, unwrapPlan, DEFAULT_REBALANCE, type RebalanceCfg } from "../src/rebalance.js";
 
 const who: Who = { name: "pool", home: "0x3d9402Df2967611999bE54FCeD801b61EC4B8dCD", near: "pool.steadfi.testnet" };
 const limits: Limits = { maxUsdPerMove: 12, maxUsdPerDay: 50, maxCostBps: 300 };
@@ -171,5 +171,75 @@ describe("the rebalancer", () => {
     expect(f.quotes).toHaveLength(3);
     await r.maybe(2_400_000, false);
     expect(f.quotes).toHaveLength(4);
+  });
+});
+
+describe("bought-back WETH", () => {
+  const withWeth = (base: bigint, arb: bigint, arbWeth: bigint): Inventory => ({ at: 0, units: { "base-sepolia:ETH": base, "arbitrum-sepolia:ETH": arb, "arbitrum-sepolia:WETH": arbWeth }, unread: [] });
+  it("a chain under its floor unwraps its own WETH first, only as much as it needs", () => {
+    expect(unwrapPlan(withWeth(40n * E15, 10n * E15, 16n * E15), cfg)).toEqual({ chain: "arbitrum-sepolia", units: 10n * E15 + 100_000_000_000_000n });
+    expect(unwrapPlan(withWeth(40n * E15, 10n * E15, 3n * E15), cfg)).toEqual({ chain: "arbitrum-sepolia", units: 3n * E15 });
+    expect(unwrapPlan(withWeth(40n * E15, 30n * E15, 16n * E15), cfg)).toBeNull();
+  });
+  it("a chain with no gas doesn't try to unwrap: a move brings ETH there first", () => {
+    expect(unwrapPlan(withWeth(40n * E15, 0n, 16n * E15), cfg)).toBeNull();
+    expect(rebalancePlan(withWeth(40n * E15, 0n, 16n * E15), cfg)?.to).toBe("arbitrum-sepolia:ETH");
+  });
+  it("the rebalancer unwraps before it moves anything across chains, and never while busy", async () => {
+    const f = fakes();
+    const unwraps: string[] = [];
+    f.deps.unwrap = async (chain, units) => (unwraps.push(`${chain} ${units}`), "0xunwrap");
+    const r = new Rebalancer(who, { readInventory: async () => withWeth(40n * E15, 10n * E15, 16n * E15), move: f.deps, log: () => undefined }, cfg, limits, 600_000, 600_000, 6_000);
+    expect((await r.maybe(0, true)).did).toBe("skip");
+    expect((await r.maybe(0, false)).did).toBe("unwrap");
+    expect(unwraps).toEqual([`arbitrum-sepolia ${10n * E15 + 100_000_000_000_000n}`]);
+    expect(f.quotes).toHaveLength(0);
+  });
+});
+
+describe("bidding with moves on testnet (STEWARD_TREASURY=live)", () => {
+  it("testnet only through Tidepool; mainnet only with real funds, whatever the venue setting", async () => {
+    const { treasuryLiveFor } = await import("../src/venue.js");
+    expect(treasuryLiveFor("live", "testnet", false, "tidepool")).toBe(true);
+    expect(treasuryLiveFor("live", "testnet", false, undefined)).toBe(false);
+    expect(treasuryLiveFor("rebalance", "testnet", false, "tidepool")).toBe(false);
+    expect(treasuryLiveFor("live", "mainnet", true, undefined)).toBe(true);
+    expect(treasuryLiveFor("live", "mainnet", false, "tidepool")).toBe(false);
+  });
+  it("a survey through Tidepool asks Tidepool, for at most what one move may bring, with its ids", async () => {
+    const { survey } = await import("../src/treasuryio.js");
+    const { TIDEPOOL_MAX_OUT } = await import("../src/venue.js");
+    const { Timings } = await import("../src/timings.js");
+    const { tmpdir } = await import("node:os");
+    const asked: any[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: { body: string }) => {
+      asked.push({ url, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ quote: { amountIn: "5900000000000000", amountOut: String(TIDEPOOL_MAX_OUT), amountInUsd: "9", amountOutUsd: "8.9", depositAddress: DEP, timeEstimate: 60 } }));
+    }) as unknown as typeof fetch;
+    try {
+      const reads = { native: async (c: string) => (c === "base-sepolia" ? 40n * E15 : 1n * E15), erc20: async () => 0n, nep141: async () => 0n };
+      await survey(who, { accept: ["arbitrum-sepolia:ETH", "arbitrum-sepolia:WETH"], units: 16n * E15, timeLeftMs: 120_000 }, "testnet", new Timings(`${tmpdir()}/tp-${Date.now()}.json`), false, undefined, reads as any, TIDEPOOL_VENUE);
+    } finally {
+      globalThis.fetch = real;
+    }
+    const tp = asked.filter((a) => a.url.startsWith(TIDEPOOL_VENUE.api));
+    expect(tp.length).toBeGreaterThan(0);
+    expect(asked.every((a) => a.url.startsWith(TIDEPOOL_VENUE.api))).toBe(true);
+    expect(tp.every((a) => BigInt(a.body.amount) <= TIDEPOOL_MAX_OUT)).toBe(true);
+    expect(tp.map((a) => a.body.destinationAsset)).toContain("nep141:arb.tp-omft.testnet");
+  });
+  it("Tidepool's 60 s estimate gives way to the steward's own p90 after three real deliveries, not before", async () => {
+    const { timeModel } = await import("../src/treasuryio.js");
+    const { Timings } = await import("../src/timings.js");
+    const { tmpdir } = await import("node:os");
+    const t = new Timings(`${tmpdir()}/tp-${Date.now()}-b.json`);
+    const k = "deliver:base-sepolia:ETH>arbitrum-sepolia:ETH";
+    t.record(k, 30_000);
+    t.record(k, 33_000);
+    expect(timeModel(t, false, "arbitrum-sepolia", true).deliver("base-sepolia:ETH", "arbitrum-sepolia:ETH", 60)).toBe(60_000);
+    t.record(k, 35_000);
+    expect(timeModel(t, false, "arbitrum-sepolia", true).deliver("base-sepolia:ETH", "arbitrum-sepolia:ETH", 60)).toBeLessThan(40_000);
+    expect(timeModel(t, false, "arbitrum-sepolia", false).deliver("base-sepolia:ETH", "arbitrum-sepolia:ETH", 60)).toBe(60_000);
   });
 });

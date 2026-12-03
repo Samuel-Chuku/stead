@@ -46,7 +46,8 @@ export interface Hooks {
   step(s: Step, d?: { rescueId?: number; tx?: string; note?: string }): void;
   log(msg: string): void;
   /** Every transaction the run sends, labelled (shown live on the page, with its link). */
-  tx?(label: string, chain: "near" | "sepolia", hash: string): void;
+  /** `chain`: "near", or "evm" for the runner's own EVM chain (the runner records which one). */
+  tx?(label: string, chain: "near" | "evm", hash: string): void;
 }
 
 const pos = (pid: number) => view<Position>("get_position", { position_id: pid });
@@ -210,7 +211,7 @@ export class DemoRun {
           if (own < send) send = own;
         } else await this.obtain(A.debt, send);
         if (send > 0n) {
-          this.hooks.tx?.(`Reset: ${A.dSym} sent into the position for the repay`, "sepolia", await write(this.w, A.debt, erc20Abi, "transfer", [addr, send]));
+          this.hooks.tx?.(`Reset: ${A.dSym} sent into the position for the repay`, "evm", await write(this.w, A.debt, erc20Abi, "transfer", [addr, send]));
           held += send;
         }
       }
@@ -277,7 +278,7 @@ export class DemoRun {
       if (units > 0n && (await balance(A.collateral, addr)) < units) {
         await this.obtain(A.collateral, units);
         const tx = await write(this.w, A.collateral, erc20Abi, "transfer", [addr, units]);
-        this.hooks.tx?.(`Buy-back: the demo borrower pays exactly the owed ${A.cSym} into the position`, "sepolia", tx);
+        this.hooks.tx?.(`Buy-back: the demo borrower pays exactly the owed ${A.cSym} into the position`, "evm", tx);
         this.hooks.step("buyback", { rescueId: rid, tx });
       } else this.hooks.step("buyback", { rescueId: rid });
       const end = await until<Rescue>("waiting for the buy-back to commit", "buyback", async () => {

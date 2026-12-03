@@ -77,7 +77,8 @@ services:
   steward-swift:
     <<: *steward
     command: ["scripts/steward.ts", "swift"]
-  # pool: partial amounts. Between rescues it keeps ETH on both chains itself, moving up to 0.006 ETH at
+  # pool: partial amounts. It bids with ETH it can bring from its other chain in time, and brings it after
+  # winning; between rescues it keeps ETH on both chains itself, moving up to 0.0058 ETH at
   # a time from its richer chain to one under 0.03 ETH through Tidepool, a community-run NEAR Intents
   # testnet (never during a rescue). The demo runner doesn't refuel its home; it takes the daily test ETH.
   steward-pool:
@@ -86,7 +87,7 @@ services:
     environment:
       <<: *stewardenv
       STEWARD_TESTETH: "on"
-      STEWARD_TREASURY: rebalance
+      STEWARD_TREASURY: live
       STEWARD_INTENTS_VENUE: tidepool
       STEWARD_REBALANCE_CHAINS: base-sepolia,arbitrum-sepolia
       STEWARD_REBALANCE_FLOOR_ETH: "0.03"

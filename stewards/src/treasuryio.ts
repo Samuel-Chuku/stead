@@ -10,6 +10,7 @@ import { ERC20_BALANCE, assetByKey, assetsFor, readInventory, type Asset, type A
 import { quoteAll, type Quote } from "./quoter.js";
 import { candidates, capacity, plan, sourceKey, type Need, type Plan, type TimeModel } from "./routeplan.js";
 import { Timings, aiReserveMs } from "./timings.js";
+import { TIDEPOOL_MAX_OUT, type Venue } from "./venue.js";
 
 const CHAIN_IDS: Record<Exclude<TreasuryChain, "near">, number> = { ethereum: 1, base: 8453, arbitrum: 42161, sepolia: 11155111, "base-sepolia": 84532, "arbitrum-sepolia": 421614 };
 const contexts = new Map<string, ChainContext>();
@@ -36,10 +37,12 @@ export function timingsFor(steward: string): Timings {
   return t;
 }
 
-export function timeModel(t: Timings, aiOn: boolean, finalChain: TreasuryChain): TimeModel {
+/** How long things take. `measuredFirst` (Tidepool, whose quotes say 60 s for ~30 s deliveries): after
+ *  three real deliveries of a pair, their p90 is used instead of the quote's estimate. */
+export function timeModel(t: Timings, aiOn: boolean, finalChain: TreasuryChain, measuredFirst = false): TimeModel {
   return {
     sign: (c) => t.p90(`sign:${c}`),
-    deliver: (from, to, qs) => Math.max(qs * 1000, t.count(`deliver:${from}>${to}`) ? t.p90(`deliver:${from}>${to}`) : 0),
+    deliver: (from, to, qs) => (measuredFirst && t.count(`deliver:${from}>${to}`) >= 3 ? t.p90(`deliver:${from}>${to}`) : Math.max(qs * 1000, t.count(`deliver:${from}>${to}`) ? t.p90(`deliver:${from}>${to}`) : 0)),
     aiReserve: aiReserveMs(t, aiOn),
     marginMs: 45_000,
     finalStep: t.p90(`sign:${finalChain}`),
@@ -57,17 +60,19 @@ export interface Survey {
 }
 
 /** Everything the steward would do for `need`, priced and timed, without moving anything. */
-export async function survey(who: { home: Address; near: string }, need: Need, network: "mainnet" | "testnet", t: Timings, aiOn: boolean, cap?: bigint, reads: TreasuryReads = realReads): Promise<Survey> {
+export async function survey(who: { home: Address; near: string }, need: Need, network: "mainnet" | "testnet", t: Timings, aiOn: boolean, cap?: bigint, reads: TreasuryReads = realReads, venue?: Venue): Promise<Survey> {
   const assets = assetsFor(network);
   const inventory = await readInventory(reads, who, network);
   const sources = candidates(need, inventory, assets);
   const to = assetByKey(need.accept[0], network) as Asset;
   const want = cap !== undefined && cap > need.units ? cap : need.units;
-  const results = await quoteAll(sources.map((s) => ({ from: s.asset, to, amountOut: want, recipient: who.home, refundTo: s.asset.chain === "near" ? who.near : who.home })));
+  // Tidepool takes at most its cap a swap: ask for what one move can bring
+  const ask = venue?.name === "tidepool" && want > TIDEPOOL_MAX_OUT ? TIDEPOOL_MAX_OUT : want;
+  const results = await quoteAll(sources.map((s) => ({ from: s.asset, to, amountOut: ask, recipient: who.home, refundTo: s.asset.chain === "near" ? who.near : who.home, ...(venue ? { venue } : {}) })));
   const quotes = new Map<string, Quote>();
   const noRoute: string[] = [];
   results.forEach((r, i) => (r.ok ? quotes.set(sourceKey(sources[i]), r.quote) : noRoute.push(`${sourceKey(sources[i])}: ${r.why}`)));
-  const time = timeModel(t, aiOn, to.chain);
+  const time = timeModel(t, aiOn, to.chain, venue?.name === "tidepool");
   return {
     need,
     inventory,

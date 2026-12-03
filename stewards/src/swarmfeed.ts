@@ -26,6 +26,8 @@ export type StewardEntry = {
   lastReportAtMs: number | null;
   report: Report | null;
   home: string | null;
+  /** The wallet a Stead steward reports signing with (its own EVM key); its capital there is added to its home's. */
+  wallet: string | null;
   /** Read on chain, never from a report: smallest units as decimal strings, with when it was read. */
   capital: { chain: string; eth: string; asset: string; units: string; decimals: number }[];
   capitalAtMs: number | null;
@@ -127,6 +129,13 @@ export function swarmFeed(o: { contracts: string[]; mpc: string; io: ChainIo; st
     }
   }
 
+  /** The wallet a Stead steward's latest report names, if any. */
+  function walletOf(account: string): string | null {
+    if (tagOf(account) !== "STEAD") return null;
+    const rs = Object.values(st.last).filter((x) => x.report.account === account && x.report.wallet).sort((a, b) => b.receivedAt - a.receivedAt);
+    return rs[0]?.report.wallet ?? null;
+  }
+
   /** Re-read every registered steward's home balances when due (call from a loop; one steward at a time). */
   async function refreshCapital(): Promise<void> {
     const all = new Set<string>();
@@ -134,13 +143,21 @@ export function swarmFeed(o: { contracts: string[]; mpc: string; io: ChainIo; st
     for (const account of [...all].slice(0, MAX_STEWARDS)) {
       const prev = capital.get(account);
       if (prev && now() - prev.at < CAPITAL_MS) continue;
-      const home = await homeOf(account);
-      if (!home) continue;
+      // its NEAR home, plus, for a Stead steward that also signs with its own EVM key (one account can run
+      // both ways, on different contracts), the wallet its report names: both read on chain and added up.
+      // Anyone else's wallet claim is ignored (a report can't point the board at someone else's money).
+      const addrs = [...new Set([await homeOf(account), walletOf(account)].filter((x): x is string => !!x).map((x) => x.toLowerCase()))];
+      if (!addrs.length) continue;
       const rows: StewardEntry["capital"] = [];
       for (const chain of CAPITAL_CHAINS) {
         try {
-          const b = await o.io.balances(chain, home as Address);
-          rows.push({ chain, eth: b.eth.toString(), asset: CAPITAL_ASSETS[chain].asset, units: b.units.toString(), decimals: CAPITAL_ASSETS[chain].decimals });
+          let eth = 0n, units = 0n;
+          for (const a of addrs) {
+            const b = await o.io.balances(chain, a as Address);
+            eth += b.eth;
+            units += b.units;
+          }
+          rows.push({ chain, eth: eth.toString(), asset: CAPITAL_ASSETS[chain].asset, units: units.toString(), decimals: CAPITAL_ASSETS[chain].decimals });
         } catch {
           // unreadable now: keep the last good reading for this chain
           const old = prev?.rows.find((x) => x.chain === chain);
@@ -157,7 +174,7 @@ export function swarmFeed(o: { contracts: string[]; mpc: string; io: ChainIo; st
     for (const c of o.contracts) {
       const ro = await rolesOf(c).catch(() => null);
       for (const account of ro?.stewards ?? []) {
-        const e = byAccount.get(account) ?? { account, tag: tagOf(account), contracts: [], removed: false, liveness: "no reports" as Liveness, lastReportAtMs: null, report: null, home: homes[account] ?? null, capital: capital.get(account)?.rows ?? [], capitalAtMs: capital.get(account)?.at ?? null };
+        const e = byAccount.get(account) ?? { account, tag: tagOf(account), contracts: [], removed: false, liveness: "no reports" as Liveness, lastReportAtMs: null, report: null, home: homes[account] ?? null, wallet: walletOf(account), capital: capital.get(account)?.rows ?? [], capitalAtMs: capital.get(account)?.at ?? null };
         e.contracts.push(c);
         if (ro!.removed.has(account)) e.removed = true;
         const live = livenessOf(st, c, account, now());

@@ -410,3 +410,10 @@
 /* capital: one chip per chain in its colour, with what the home holds there */
 .st-capital-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .st-capital-chips .st-chain { height: 20px; padding: 0 6px; font-size: 11px; }
+/* moves between a steward's own chains: amount and the two chains as chips, the outcome, every transaction */
+.st-capital-moved { display: block; margin-top: 4px; }
+.st-moves { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.st-move { display: flex; flex-direction: column; gap: 2px; }
+.st-move-what { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.st-move-what .st-chain { height: 20px; padding: 0 6px; font-size: 11px; }
+.st-move-out, .st-move-txs { font-size: 13px; color: var(--st-quiet); }

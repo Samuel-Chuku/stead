@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { KeyPair } from "near-api-js";
 import {
-  acceptReport, checkCreateLimits, checkCreateRequest, checkReport, createMessage, freshDesk, freshReports, livenessOf, nameProblem, recordCreating, REPORT, settleCreating, signNep413, signReport, SWARM, swarmAccount, tagOf, verifyNep413, type Report,
+  acceptReport, checkCreateLimits, checkCreateRequest, checkReport, createMessage, freshDesk, freshReports, livenessOf, nameProblem, recordCreating, REPORT, reportMessage, settleCreating, signNep413, signReport, SWARM, swarmAccount, tagOf, verifyNep413, type Report,
 } from "../src/swarm.js";
 
 const NOW = 1_800_000_000_000;
@@ -129,6 +129,26 @@ describe("status reports", () => {
     if (!r.ok) throw new Error(r.error);
     acceptReport(st, r.report, NOW);
     expect(Object.keys(st.last["multi.steadfi.testnet:alice-patient.swarm.steadfi.testnet"].report).sort()).toEqual(["account", "ai", "atMs", "contract", "markets", "settings", "strategy", "v", "version"]);
+  });
+  const MOVE = { at: NOW - 60_000, from: "base-sepolia:ETH", to: "arbitrum-sepolia:ETH", out: "5100000000000000", state: "delivered" as const, dep: "0x" + "3b".repeat(32), del: ["CUjuLNL6gWf9FycnkCCwj2714X6e92eocXoVzEeVAxBx", "0x" + "a2".repeat(32)], ms: 33382 };
+  it("a report without a wallet or moves signs exactly the text reports always signed", () => {
+    expect(reportMessage(report())).toBe(`Stead steward report ${JSON.stringify({ v: 1, account: "alice-patient.swarm.steadfi.testnet", contract: "multi.steadfi.testnet", atMs: NOW, version: "1.0.0", strategy: "patient", settings: { bidDelayS: 10, spreadBps: 250 }, markets: [0, 1], ai: "off" })}`);
+  });
+  it("a wallet and moves are signed, kept, and tampering with a move is caught", () => {
+    const st = freshReports();
+    const r = checkReport(signed({ wallet: "0x" + "ab".repeat(20), moves: [MOVE] }), st, NOW);
+    if (!r.ok) throw new Error(r.error);
+    acceptReport(st, r.report, NOW);
+    expect(st.last["multi.steadfi.testnet:alice-patient.swarm.steadfi.testnet"].report).toMatchObject({ wallet: "0x" + "ab".repeat(20), moves: [MOVE] });
+    const body = JSON.parse(signed({ moves: [MOVE] }));
+    body.moves[0].out = "9" + body.moves[0].out;
+    expect(checkReport(JSON.stringify(body), freshReports(), NOW)).toMatchObject({ ok: false, status: 403 });
+  });
+  it("a malformed wallet or move, or more than three moves, is refused", () => {
+    expect(checkReport(signed({ wallet: "0x123" }), freshReports(), NOW)).toMatchObject({ ok: false, status: 400 });
+    expect(checkReport(signed({ moves: [{ ...MOVE, dep: "not a hash" }] }), freshReports(), NOW)).toMatchObject({ ok: false, status: 400 });
+    expect(checkReport(signed({ moves: [{ ...MOVE, state: "quoted" as never }] }), freshReports(), NOW)).toMatchObject({ ok: false, status: 400 });
+    expect(checkReport(signed({ moves: [MOVE, MOVE, MOVE, MOVE] }), freshReports(), NOW)).toMatchObject({ ok: false, status: 400 });
   });
   it("live within 10 minutes of the last report, then silent; never reported is its own state", () => {
     const st = freshReports();

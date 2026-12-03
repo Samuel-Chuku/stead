@@ -1,11 +1,14 @@
-// Keeping a steward's ETH where rescues happen, between rescues (testnet, through Tidepool). After a
-// top-up a chain can run low while another holds plenty; every 10 minutes, and only while none of its
+// Keeping a steward's ETH where rescues happen, between rescues (testnet, through Tidepool). A buy-back
+// pays the steward in WETH, so first a chain under its floor unwraps the WETH it holds there back to
+// ETH (on that chain, no venue). After a top-up a chain can still run low while another holds plenty; every 10 minutes, and only while none of its
 // markets has a rescue going, the steward moves up to 0.006 ETH from its richest chain to one under its
 // floor, to its own home on the same address. It never runs during a rescue and bids never count money
 // that is still moving, so the venue being slow or down can't cost a rescue.
-import { spendable, assetByKey, type AssetKey, type Inventory, type TreasuryChain } from "./treasury.js";
+import { GAS_RESERVE, spendable, assetByKey, type AssetKey, type Inventory, type TreasuryChain } from "./treasury.js";
 import { executeMove, type Limits, type MoveDeps, type MoveRecord, type Who } from "./mover.js";
-import { TIDEPOOL_NATIVE_CAP } from "./venue.js";
+import { TIDEPOOL_MAX_OUT } from "./venue.js";
+import type { Timings } from "./timings.js";
+import type { ReportMove } from "./swarm.js";
 
 export interface RebalanceCfg {
   /** The chains the steward serves (its markets' chains). */
@@ -21,7 +24,7 @@ export interface RebalanceCfg {
 
 /** The largest move asks for 0.0058 ETH delivered: Tidepool's 0.006 cap applies to what is sent, and
  *  sending pays the venue's cost (about 1.3 %) on top of what arrives. */
-export const DEFAULT_REBALANCE = { floor: 20_000_000_000_000_000n, minMove: 1_000_000_000_000_000n, maxMove: (TIDEPOOL_NATIVE_CAP * 97n) / 100n - 20_000_000_000_000n };
+export const DEFAULT_REBALANCE = { floor: 20_000_000_000_000_000n, minMove: 1_000_000_000_000_000n, maxMove: TIDEPOOL_MAX_OUT };
 
 export interface RebalanceMove {
   from: AssetKey;
@@ -55,6 +58,24 @@ export function rebalancePlan(inv: Inventory, c: RebalanceCfg): RebalanceMove | 
   return { from: `${rich.ch}:ETH` as AssetKey, to: `${low.ch}:ETH` as AssetKey, amountOut: amount, why: `${low.ch} holds ${fmtEth(low.units)} ETH, under its ${fmtEth(c.floor)} floor; ${rich.ch} holds ${fmtEth(rich.units)}` };
 }
 
+/** WETH to unwrap on a chain under its floor: what brings its ETH back to the floor, at most what it holds.
+ *  The chain with the least ETH first; null when no low chain holds WETH. Pure. */
+export function unwrapPlan(inv: Inventory, c: RebalanceCfg): { chain: TreasuryChain; units: bigint } | null {
+  const low = c.chains
+    .filter((ch) => !inv.unread.includes(ch))
+    .map((ch) => {
+      const a = assetByKey(`${ch}:ETH`, c.network);
+      return { ch, raw: a ? (inv.units[a.key] ?? 0n) : 0n, eth: a ? spendable(a, inv.units[a.key] ?? 0n) : 0n, weth: inv.units[`${ch}:WETH` as AssetKey] ?? 0n };
+    })
+    // an unwrap pays gas: a chain without its gas reserve waits for a move to bring ETH first
+    .filter((x) => x.eth < c.floor && x.weth > 0n && x.raw >= GAS_RESERVE[x.ch])
+    .sort((a, b) => (a.eth < b.eth ? -1 : 1))[0];
+  if (!low) return null;
+  const want = c.floor - low.eth;
+  const units = want < low.weth ? want : low.weth;
+  return units >= c.minMove || units === low.weth ? { chain: low.ch, units } : null;
+}
+
 export interface RebalanceDeps {
   readInventory(): Promise<Inventory>;
   move: MoveDeps;
@@ -62,7 +83,7 @@ export interface RebalanceDeps {
 }
 
 /** What one call did. */
-export type RebalanceOutcome = { did: "skip"; why: string } | { did: "move"; plan: RebalanceMove; record: MoveRecord } | { did: "wait"; record: MoveRecord };
+export type RebalanceOutcome = { did: "skip"; why: string } | { did: "unwrap"; chain: TreasuryChain; units: bigint; tx: string } | { did: "move"; plan: RebalanceMove; record: MoveRecord } | { did: "wait"; record: MoveRecord };
 
 const PREFIX = "rebalance:";
 const UNSETTLED = new Set(["quoted", "deposited", "timeout"]);
@@ -83,6 +104,8 @@ export class Rebalancer {
     private everyMs = 10 * 60_000,
     private coolMs = 10 * 60_000,
     private budgetMs = 5 * 60_000,
+    /** The steward's timings: each delivery is recorded, so its bids learn how long a move really takes. */
+    private timings?: Timings,
   ) {}
 
   async maybe(now: number, busy: boolean): Promise<RebalanceOutcome> {
@@ -102,20 +125,35 @@ export class Rebalancer {
       const open = mine.filter((r) => UNSETTLED.has(r.state));
       if (open.length) {
         const r = open[open.length - 1];
-        const record = await executeMove({ key: r.key, from: r.from, to: r.to, amountOut: BigInt(r.amountOut), budgetMs: this.budgetMs }, this.who, this.deps.move, this.limits);
+        const record = await executeMove({ key: r.key, from: r.from, to: r.to, amountOut: BigInt(r.amountOut), budgetMs: this.budgetMs }, this.who, this.deps.move, this.limits, this.timings);
         this.count(record, now);
         return { did: "wait", record };
       }
       const inv = await this.deps.readInventory();
+      // WETH from buy-backs first: unwrapping on its own chain costs only gas
+      const uw = unwrapPlan(inv, this.c);
+      if (uw) {
+        const tx = await this.deps.move.unwrap(uw.chain, uw.units);
+        return { did: "unwrap", chain: uw.chain, units: uw.units, tx };
+      }
       const plan = rebalancePlan(inv, this.c);
       if (!plan) return { did: "skip", why: "every chain is at or above its floor" };
       const key = `${PREFIX}${plan.from}>${plan.to}:${Math.floor(now / this.everyMs)}`;
-      const record = await executeMove({ key, from: plan.from, to: plan.to, amountOut: plan.amountOut, budgetMs: this.budgetMs }, this.who, this.deps.move, this.limits);
+      const record = await executeMove({ key, from: plan.from, to: plan.to, amountOut: plan.amountOut, budgetMs: this.budgetMs }, this.who, this.deps.move, this.limits, this.timings);
       this.count(record, now);
       return { did: "move", plan, record };
     } finally {
       this.running = false;
     }
+  }
+
+  /** Its latest moves that sent something, newest first, as the status report carries them. */
+  recent(n = 3): ReportMove[] {
+    return (this.deps.move.log.all?.() ?? [])
+      .filter((r) => r.key.startsWith(PREFIX) && r.depositTx && ["delivered", "deposited", "timeout", "refunded", "failed"].includes(r.state))
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, n)
+      .map((r) => ({ at: Date.parse(r.at), from: r.from, to: r.to, out: r.amountOut, state: r.state as ReportMove["state"], dep: r.depositTx, ...(r.deliveryTxs?.length ? { del: r.deliveryTxs.slice(0, 3) } : {}), ...(r.deliverMs !== undefined ? { ms: Math.round(r.deliverMs) } : {}) }));
   }
 
   private count(r: MoveRecord, now: number) {

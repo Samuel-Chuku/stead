@@ -22,6 +22,7 @@ import { collateralNeed, survey, timingsFor, treasuryChainOf, type Survey } from
 import { GAS_RESERVE, describeInventory, type AssetKey } from "./treasury.js";
 import { executeMove, limitsFromEnv } from "./mover.js";
 import { realMoveDeps } from "./moverio.js";
+import { treasuryLiveFor, venueFor } from "./venue.js";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { nowNs, settlementRepayUnits, type Rescue, type Position, type Params, type Claim, type Watch } from "./types.js";
 
@@ -535,7 +536,10 @@ export class Steward {
    *  time from any chain; a won top-up and a settlement repay first bring the funds to the market's chain
    *  through NEAR Intents (the mover: own recipients, limits, never sent twice). */
   get treasuryLive(): boolean {
-    return process.env.STEWARD_TREASURY === "live" && this.x.realFunds && cfg.nearNetwork === "mainnet";
+    return treasuryLiveFor(process.env.STEWARD_TREASURY, this.network, this.x.realFunds, setting("STEWARD_INTENTS_VENUE"));
+  }
+  private get network(): "mainnet" | "testnet" {
+    return cfg.nearNetwork === "mainnet" ? "mainnet" : "testnet";
   }
   private surveys = new Map<number, { at: number; s: Survey }>();
   /** The rescue's collateral need priced against the whole treasury (cached 30 s per rescue). */
@@ -550,7 +554,7 @@ export class Steward {
     const share = capUnits !== undefined && capUnits < top ? capUnits : top;
     const need = chain ? collateralNeed(chain, a.cSym, share, Number(BigInt(params.topup_deadline_ns) / 1_000_000n), network) : null;
     if (!chain || !need) throw new Error(`${a.cSym} on ${this.x.evm} is not something the treasury moves`);
-    const s = await survey({ home: this.evm.address, near: this.account }, need, network, this.timings, aiEnabled() && process.env.STEWARD_AI_PER_AUCTION === "true", capUnits);
+    const s = await survey({ home: this.evm.address, near: this.account }, need, network, this.timings, aiEnabled() && process.env.STEWARD_AI_PER_AUCTION === "true", capUnits, undefined, venueFor(network) ?? undefined);
     this.surveys.set(r.id, { at: Date.now(), s });
     return s;
   }
@@ -561,7 +565,7 @@ export class Steward {
   private async bringFunds(what: "topup" | "repay", rescueId: number, accept: AssetKey[], units: bigint, deadlineMs: number): Promise<void> {
     const chain = accept[0].split(":")[0] as keyof typeof GAS_RESERVE;
     const who = { name: this.name, home: this.evm.address, near: this.account };
-    const s = await survey(who, { accept, units, timeLeftMs: deadlineMs - Date.now() }, "mainnet", this.timings, false);
+    const s = await survey(who, { accept, units, timeLeftMs: deadlineMs - Date.now() }, this.network, this.timings, false, undefined, undefined, venueFor(this.network) ?? undefined);
     const best = s.plans[0];
     if (best.kind === "have" && best.feasible) return;
     if (!best.feasible) throw new Error(`can't bring ${units} ${accept[0]} in time: ${best.why}`);
@@ -576,7 +580,7 @@ export class Steward {
     const deps = realMoveDeps(who);
     const results = await Promise.all(
       moves.map((m, i) =>
-        executeMove({ key: `rescue-${rescueId}:${what}:${m.from}${m.via ? "+unwrap" : ""}`, from: m.from, via: m.via, to: m.to, amountOut: m.amountOut + (i === 0 ? gap : 0n), budgetMs }, who, deps, limitsFromEnv(), this.timings),
+        executeMove({ key: `rescue-${rescueId}:${what}:${m.from}${m.via ? "+unwrap" : ""}`, from: m.from, via: m.via, to: m.to, amountOut: m.amountOut + (i === 0 ? gap : 0n), budgetMs }, who, deps, limitsFromEnv(this.network), this.timings),
       ),
     );
     for (const r of results) log(this.name, `treasury: ${what} for rescue ${rescueId}: ${r.from} → ${r.to} ${r.state}${r.depositTx ? ` · deposit ${short(r.depositTx)}` : ""}${r.deliveryTxs?.length ? ` · delivered ${r.deliveryTxs.map((h) => short(h)).join(" ")}` : ""}${r.signMs ? ` · signed ${Math.round(r.signMs / 1000)} s` : ""}${r.deliverMs ? ` · delivery ${Math.round(r.deliverMs / 1000)} s` : ""}${r.note ? ` · ${r.note}` : ""}`);
@@ -617,7 +621,8 @@ export class Steward {
    *  gas for the repay if its home has none. It commits only after the USDC is in hand: a failed or slow
    *  purchase leaves the decision exactly as before. Unused USDC stays at the home for the next one. */
   private async buyRepay(rescueId: number, debtToken: Address, need: bigint): Promise<void> {
-    if (this.treasuryLive) {
+    // mainnet only: Tidepool's test USDC is not Aave's, so a testnet repay can't be bought
+    if (this.treasuryLive && this.network === "mainnet") {
       const chain = treasuryChainOf(this.x.evm);
       const have = await balanceOn(this.x, debtToken, this.evm.address);
       const last = this.repayBuys.get(rescueId);
@@ -741,8 +746,12 @@ export class Steward {
       const a = await marketAssets(this.x.marketId, this.x.pub);
       const share = BigInt(m.share_units);
       if (this.treasuryLive) {
-        const need = collateralNeed(treasuryChainOf(this.x.evm)!, a.cSym, share, 0, "mainnet");
-        if (need) await this.bringFunds("topup", r.id, need.accept, share, Number(BigInt(r.topup_deadline) / 1_000_000n));
+        const need = collateralNeed(treasuryChainOf(this.x.evm)!, a.cSym, share, 0, this.network);
+        const bring = need ? this.bringFunds("topup", r.id, need.accept, share, Number(BigInt(r.topup_deadline) / 1_000_000n)) : Promise.resolve();
+        // testnet: a bring that fails or runs late falls back to what is already held here; mainnet keeps
+        // its rule (no top-up without the funds in hand)
+        if (this.network === "testnet") await bring.catch((e) => log(this.name, `treasury: top-up for rescue ${r.id}: ${(e as Error).message.split("\n")[0]}; topping up with what is held here`));
+        else await bring;
       }
       const gatewayOk = a.cSym === "WETH" && !!this.x.aave.wethGateway && (await this.marketVerified());
       const viaGateway = (intentsCapitalOn(this.x.evm, cfg.nearNetwork, a.cSym, !!this.intents) || this.topupFromEth) && gatewayOk;

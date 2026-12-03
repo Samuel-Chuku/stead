@@ -63,7 +63,7 @@ export const demoChainOf = (search: string): DemoChain => {
   return v && v in DEMO_CHAINS ? (v as DemoChain) : "sepolia";
 };
 export type DemoStep = "trigger" | "reading" | "auction" | "topup" | "buyback" | "payouts" | "settling" | "reset" | "done" | "stopped";
-export type RunTx = { at: number; label: string; chain: "near" | "sepolia"; hash: string; step?: DemoStep };
+export type RunTx = { at: number; label: string; chain: "near" | "sepolia" | "base-sepolia" | "arbitrum-sepolia"; hash: string; step?: DemoStep };
 /** The live position tracker's reading: the position on Aave, read by the runner every 5 s. */
 export type DemoPosition = { evm: string; hfBps: number | null; collBase: string; debtBase: string; at: number };
 /** Transactions that put the demo position back to rest between visitors (before or after the
@@ -100,14 +100,16 @@ export const stepExplain = (step: DemoStep, ch: DemoChain) => {
   return STEP_EXPLAIN[step].replace(/\bDAI\b/g, d).replace(/\bLINK\b/g, c);
 };
 let demoChain: DemoChain = "sepolia";
-const txHref = (t: RunTx) => (t.chain === "near" ? `https://testnet.nearblocks.io/txns/${t.hash}` : `https://${DEMO_CHAINS[demoChain].explorer.host}/tx/${t.hash}`);
+/** A run transaction's chain: its own record, else the board's chain (older runs recorded "sepolia" for every EVM chain). */
+const evmOf = (t: RunTx) => (t.chain !== "near" && t.chain !== "sepolia" && t.chain in DEMO_CHAINS ? t.chain : demoChain);
+const txHref = (t: RunTx) => (t.chain === "near" ? `https://testnet.nearblocks.io/txns/${t.hash}` : `https://${DEMO_CHAINS[evmOf(t)].explorer.host}/tx/${t.hash}`);
 /** The run log, newest first, ending (at the bottom) on the position the rescue starts from. */
 const runLog = (all: RunTx[], start?: { positionId: number | null; at: number }) => {
   const txs = rescueTxs(all).slice().reverse();
   const origin = start && start.positionId !== null ? `<li class="st-runlog-origin"><span class="st-runlog-time">${ago(start.at)}</span><span class="st-runlog-label">Start: position ${start.positionId}, created for the demo and at rest (health 1.17)</span></li>` : "";
   return txs.length || origin
     ? `<div class="st-runlog-sort">NEWEST FIRST</div><ol class="st-runlog">${txs
-        .map((t) => `<li><span class="st-runlog-time">${ago(t.at)}</span><span class="st-runlog-label">${esc(t.label)}</span><a class="st-txlink" href="${txHref(t)}" target="_blank" rel="noopener"><span>${t.chain === "near" ? "NearBlocks" : DEMO_CHAINS[demoChain].explorer.label}</span><span class="st-txlink-where">${t.hash.slice(0, 8)}…</span>${icon("external", 12)}</a></li>`)
+        .map((t) => `<li><span class="st-runlog-time">${ago(t.at)}</span><span class="st-runlog-label">${esc(t.label)}</span><a class="st-txlink" href="${txHref(t)}" target="_blank" rel="noopener"><span>${t.chain === "near" ? "NearBlocks" : DEMO_CHAINS[evmOf(t)].explorer.label}</span><span class="st-txlink-where">${t.hash.slice(0, 8)}…</span>${icon("external", 12)}</a></li>`)
         .join("")}${origin}</ol>`
     : "";
 };

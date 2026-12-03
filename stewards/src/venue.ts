@@ -20,12 +20,22 @@ export interface Venue {
 export const TIDEPOOL_API = process.env.TIDEPOOL_API || "https://www.usetidepool.tech/v0";
 /** Tidepool's per-swap cap on native ETH (Base, Arbitrum and Ethereum Sepolia). */
 export const TIDEPOOL_NATIVE_CAP = 6_000_000_000_000_000n;
+/** The most a Tidepool move asks to deliver: its 0.006 cap is on what is sent, and sending pays the
+ *  venue's cost (about 1.3 %) on top of what arrives. */
+export const TIDEPOOL_MAX_OUT = (TIDEPOOL_NATIVE_CAP * 97n) / 100n - 20_000_000_000_000n;
 export const TIDEPOOL_LABEL = "NEAR Intents · testnet via Tidepool";
 /** The tooltip for the label: what the venue is, and what it isn't. */
 export const TIDEPOOL_NOTE = "Tidepool: a community-run NEAR Intents testnet. One maker, custodial test bridges, test tokens only.";
 
 export const ONECLICK_VENUE: Venue = { name: "1click", api: ONECLICK, label: "NEAR Intents", idOf: (a) => a.oneClick };
 export const TIDEPOOL_VENUE: Venue = { name: "tidepool", api: TIDEPOOL_API, label: TIDEPOOL_LABEL, idOf: (a) => a.tidepool };
+
+/** Whether a steward bids with, and brings, money from its other holdings (STEWARD_TREASURY=live):
+ *  mainnet only with real funds (through 1Click); testnet only through Tidepool. */
+export function treasuryLiveFor(mode: string | undefined, network: "mainnet" | "testnet", realFunds: boolean, choice: string | undefined): boolean {
+  if (mode !== "live") return false;
+  return network === "mainnet" ? realFunds : venueFor("testnet", choice)?.name === "tidepool";
+}
 
 /** The venue for a network: mainnet is always 1Click, whatever the setting; testnet is Tidepool only
  *  when chosen, else none (nothing moves). */

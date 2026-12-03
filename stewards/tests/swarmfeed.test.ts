@@ -12,7 +12,7 @@ const T0 = 1_800_000_000_000;
 
 function setup(over: Partial<{ stewards: string[]; removed: string[]; keyOk: boolean; down: boolean }> = {}) {
   let t = T0;
-  const calls = { roles: 0, keys: 0 };
+  const calls = { roles: 0, keys: 0, read: [] as string[] };
   const o = { stewards: [ALICE, "patient.steadfi.testnet", "someone.testnet"], removed: [] as string[], keyOk: true, down: false, ...over };
   const io: ChainIo = {
     async view(_c, m) {
@@ -30,12 +30,13 @@ function setup(over: Partial<{ stewards: string[]; removed: string[]; keyOk: boo
       if (o.down) throw new Error("rpc down");
       return o.keyOk;
     },
-    async balances(chain) {
+    async balances(chain, who) {
+      calls.read.push(who);
       return chain === "base-sepolia" ? { eth: 10n ** 16n, units: 0n } : chain === "arbitrum-sepolia" ? { eth: 0n, units: 2n * 10n ** 15n } : { eth: 0n, units: 5n * 10n ** 18n };
     },
   };
   const f = swarmFeed({ contracts: [C], mpc: "v1.signer-prod.testnet", io, now: () => t });
-  const body = (r: Partial<Report> = {}) => JSON.stringify(signReport(key.toString(), { v: 1, account: ALICE, contract: C, atMs: t, version: "0.1.0", strategy: "patient", settings: { spreadBps: 150 }, markets: [0, 1], ai: "off", ...r }));
+  const body = (r: Partial<Report> = {}, account = ALICE) => JSON.stringify(signReport(key.toString(), { v: 1, account, contract: C, atMs: t, version: "0.1.0", strategy: "patient", settings: { spreadBps: 150 }, markets: [0, 1], ai: "off", ...r }));
   return { f, body, calls, tick: (ms: number) => (t += ms), o };
 }
 
@@ -109,5 +110,27 @@ describe("the board", () => {
       { chain: "sepolia", eth: "0", asset: "LINK", units: "5000000000000000000", decimals: 18 },
     ]);
     expect(a.report).not.toHaveProperty("capital");
+  });
+});
+
+describe("a reported wallet", () => {
+  const WALLET = "0x" + "cd".repeat(20);
+  it("a Stead steward's capital adds the wallet it reports signing with to its home's", async () => {
+    const s = setup({ stewards: ["hedged.steadfi.testnet"] });
+    expect(await s.f.report(s.body({ wallet: WALLET }, "hedged.steadfi.testnet"))).toMatchObject({ status: 200 });
+    await s.f.refreshCapital();
+    const e = ((await s.f.list()) as any).stewards[0];
+    expect(new Set(s.calls.read)).toEqual(new Set([WALLET, e.home.toLowerCase()]));
+    expect(e.wallet).toBe(WALLET);
+    // both addresses hold the fake's 0.01 ETH on Base Sepolia: added up
+    expect(e.capital.find((c: any) => c.chain === "base-sepolia").eth).toBe("20000000000000000");
+  });
+  it("anyone else's wallet claim is ignored: their capital is read at their NEAR home", async () => {
+    const s = setup({ stewards: [ALICE] });
+    expect(await s.f.report(s.body({ wallet: WALLET }))).toMatchObject({ status: 200 });
+    await s.f.refreshCapital();
+    expect(s.calls.read.length).toBeGreaterThan(0);
+    expect(s.calls.read).not.toContain(WALLET);
+    expect(((await s.f.list()) as any).stewards[0].wallet).toBeNull();
   });
 });

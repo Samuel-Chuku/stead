@@ -39,7 +39,9 @@ export interface SlotState {
   run: null | { id: string; token: string; startedAt: number; step: Step; /** when the current step began (the page says a proof is slow) */ stepAt?: number; rescueId: number | null; error: string | null; endedAt: number | null; txs?: RunTx[] };
 }
 /** One transaction a demo run sent, labelled for the page. */
-export type RunTx = { at: number; label: string; chain: "near" | "sepolia"; hash: string; /** the run's step when it was sent ("reset" = putting the position back to rest, not part of the rescue) */ step?: Step };
+/** The chain a run transaction was sent on: NEAR, or the runner's own EVM chain. */
+export type RunChain = "near" | "sepolia" | "base-sepolia" | "arbitrum-sepolia";
+export type RunTx = { at: number; label: string; chain: RunChain; hash: string; /** the run's step when it was sent ("reset" = putting the position back to rest, not part of the rescue) */ step?: Step };
 
 export interface GateState {
   slots: SlotState[];

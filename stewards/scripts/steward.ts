@@ -34,7 +34,7 @@ if (!markets) {
   process.on("SIGINT", () => s.stop());
   process.on("SIGTERM", () => s.stop());
   // the status report and the daily test ETH run beside the steward's own loop
-  const report = reporter(name, s.account, () => ({ strategy: name, settings: { ...s.settings }, markets: [s.x.marketId] }));
+  const report = reporter(name, s.account, () => ({ strategy: name, settings: { ...s.settings }, markets: [s.x.marketId], ...(s.signer === "key" ? { wallet: s.evm.address } : {}) }));
   const timer = setInterval(report, 15_000);
   timer.unref();
   void askTestEth(name, s.account, [s.x.chainId]);
@@ -86,7 +86,7 @@ if (!markets) {
     const chains = [...new Set([...stewards.values()].map((s) => treasuryChainOf(s.x.evm)).filter((c): c is TreasuryChain => !!c))];
     rebalancer = rebalancerFor(name, first()!.account, first()!.evm.address, chains);
   }
-  const report = reporter(name, first()?.account ?? "", () => ({ strategy: name, settings: { ...(first()?.settings ?? {}) }, markets: [...stewards.keys()] }));
+  const report = reporter(name, first()?.account ?? "", () => ({ strategy: name, settings: { ...(first()?.settings ?? {}) }, markets: [...stewards.keys()], ...(first()?.signer === "key" ? { wallet: first()!.evm.address } : {}), ...(rebalancer ? { moves: rebalancer.recent() } : {}) }));
   while (running) {
     if (first()) {
       report();

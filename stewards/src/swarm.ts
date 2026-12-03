@@ -128,14 +128,34 @@ export function settleCreating(rec: DeskRecord, chain: { exists: boolean; hasKey
 
 // ── status reports ──
 
-export type Report = { v: 1; account: string; contract: string; atMs: number; version: string; strategy: string; settings: Record<string, number>; markets: number[]; ai: "off" | "own" | "near-ai-signed" };
+/** A move the steward made between its own chains (testnet: through Tidepool), as it reports it: each
+ *  transaction is named so anyone can check it on its chain. */
+export type ReportMove = { at: number; from: string; to: string; out: string; state: "delivered" | "deposited" | "timeout" | "refunded" | "failed"; dep?: string; del?: string[]; ms?: number };
+export type Report = {
+  v: 1; account: string; contract: string; atMs: number; version: string; strategy: string; settings: Record<string, number>; markets: number[]; ai: "off" | "own" | "near-ai-signed";
+  /** The EVM wallet it signs with, when that is its own key rather than its NEAR home (believed for Stead's own stewards only). */
+  wallet?: string;
+  /** Its latest moves between chains, newest first (at most 3). */
+  moves?: ReportMove[];
+};
 export type SignedReport = Report & { nonce: string; publicKey: string; signature: string };
-export const REPORT = { everyMs: 2 * 60_000, maxAgeMs: 5 * 60_000, minGapMs: 60_000, silentAfterMs: 10 * 60_000, maxTracked: 300, maxBody: 2048 } as const;
+export const REPORT = { everyMs: 2 * 60_000, maxAgeMs: 5 * 60_000, minGapMs: 60_000, silentAfterMs: 10 * 60_000, maxTracked: 300, maxBody: 4096 } as const;
 
 /** The signed text: the report's fields in a fixed order, so both sides build the same string. */
 export function reportMessage(r: Report): string {
-  const canon = { v: r.v, account: r.account, contract: r.contract, atMs: r.atMs, version: r.version, strategy: r.strategy, settings: Object.fromEntries(Object.entries(r.settings).sort(([a], [b]) => a.localeCompare(b))), markets: [...r.markets], ai: r.ai };
+  // wallet and moves join the signed text only when present: reports from stewards that don't send
+  // them sign exactly the text they always did
+  const canon = { v: r.v, account: r.account, contract: r.contract, atMs: r.atMs, version: r.version, strategy: r.strategy, settings: Object.fromEntries(Object.entries(r.settings).sort(([a], [b]) => a.localeCompare(b))), markets: [...r.markets], ai: r.ai, ...(r.wallet !== undefined ? { wallet: r.wallet } : {}), ...(r.moves !== undefined ? { moves: r.moves.map(canonMove) } : {}) };
   return `Stead steward report ${JSON.stringify(canon)}`;
+}
+
+const canonMove = (m: ReportMove) => ({ at: m.at, from: m.from, to: m.to, out: m.out, state: m.state, ...(m.dep !== undefined ? { dep: m.dep } : {}), ...(m.del !== undefined ? { del: [...m.del] } : {}), ...(m.ms !== undefined ? { ms: m.ms } : {}) });
+const MOVE_STATES = ["delivered", "deposited", "timeout", "refunded", "failed"];
+const HASH = (h: unknown) => typeof h === "string" && /^(0x[0-9a-fA-F]{64}|[1-9A-HJ-NP-Za-km-z]{43,44})$/.test(h);
+const CHAIN_ASSET = (k: unknown) => typeof k === "string" && /^[a-z-]{2,20}:[A-Za-z]{2,6}$/.test(k);
+/** A reported move is well formed: known state, asset keys, a digits-only amount, real-looking hashes. */
+export function validMove(m: any): m is ReportMove {
+  return !!m && typeof m === "object" && Number.isFinite(m.at) && CHAIN_ASSET(m.from) && CHAIN_ASSET(m.to) && typeof m.out === "string" && /^\d{1,30}$/.test(m.out) && MOVE_STATES.includes(m.state) && (m.dep === undefined || HASH(m.dep)) && (m.del === undefined || (Array.isArray(m.del) && m.del.length <= 3 && m.del.every(HASH))) && (m.ms === undefined || (Number.isInteger(m.ms) && m.ms >= 0));
 }
 
 export function signReport(secretKey: string, r: Report): SignedReport {
@@ -160,6 +180,8 @@ export function checkReport(body: string, st: ReportState, now: number): { ok: t
   if (!r.settings || typeof r.settings !== "object" || Object.keys(r.settings).length > 12 || Object.values(r.settings).some((v) => typeof v !== "number" || !Number.isFinite(v))) return { ok: false, status: 400, error: "settings are numbers only" };
   if (!Array.isArray(r.markets) || r.markets.length > 16 || r.markets.some((m) => !Number.isInteger(m) || m < 0)) return { ok: false, status: 400, error: "markets are market ids" };
   if (!["off", "own", "near-ai-signed"].includes(r.ai)) return { ok: false, status: 400, error: "ai is off, own or near-ai-signed" };
+  if (r.wallet !== undefined && !(typeof r.wallet === "string" && /^0x[0-9a-fA-F]{40}$/.test(r.wallet))) return { ok: false, status: 400, error: "wallet is an EVM address" };
+  if (r.moves !== undefined && !(Array.isArray(r.moves) && r.moves.length <= 3 && r.moves.every(validMove))) return { ok: false, status: 400, error: "moves are at most 3, each with its chains, amount, state and hashes" };
   if (!ED_KEY(r.publicKey) || typeof r.signature !== "string" || typeof r.nonce !== "string") return { ok: false, status: 400, error: "the report isn't signed" };
   if (Math.abs(now - r.atMs) > REPORT.maxAgeMs) return { ok: false, status: 400, error: "the report is too old" };
   const prev = st.last[`${r.contract}:${r.account}`];
@@ -172,7 +194,7 @@ export function checkReport(body: string, st: ReportState, now: number): { ok: t
 /** Keep the report (after the chain checks passed); the oldest silent stewards go first past the cap. */
 export function acceptReport(st: ReportState, r: SignedReport, now: number) {
   // only the known fields: anything else a report carries (a claimed balance, say) is dropped
-  const report: Report = { v: 1, account: r.account, contract: r.contract, atMs: r.atMs, version: r.version, strategy: r.strategy, settings: r.settings, markets: r.markets, ai: r.ai };
+  const report: Report = { v: 1, account: r.account, contract: r.contract, atMs: r.atMs, version: r.version, strategy: r.strategy, settings: r.settings, markets: r.markets, ai: r.ai, ...(r.wallet ? { wallet: r.wallet } : {}), ...(r.moves ? { moves: r.moves.map(canonMove) } : {}) };
   st.last[`${r.contract}:${r.account}`] = { atMs: r.atMs, receivedAt: now, report };
   const keys = Object.keys(st.last);
   if (keys.length > REPORT.maxTracked) {
