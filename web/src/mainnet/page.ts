@@ -3,6 +3,7 @@
 // real liquidations of the last 24 hours, each with what Stead's contract and stewards would have
 // done at the 1.15 trigger (the contract's formulas and the stewards' real strategies applied to
 // public reads: stewards/scripts/mainnet-panel.ts, one feed per chain).
+import { loadingHtml } from "../loading";
 import type { Liquidation, PanelFeed, PanelPosition, TriggerEvent } from "../../../stewards/src/panel";
 import { chainByKey } from "../../../stewards/src/chains";
 import { crown } from "../crown";
@@ -199,7 +200,7 @@ export function mountMainnet(root: HTMLElement): () => void {
   const feeds = new Map<PanelChain, Promise<{ feed: PanelFeed; live: boolean }>>();
   const feedOf = (k: PanelChain) => feeds.get(k) ?? (feeds.set(k, loadPanel(k)), feeds.get(k)!);
 
-  root.innerHTML = `<section class="st-panel st-page" aria-busy="true"><div class="st-label">MAINNET</div><p class="st-empty">Reading Stead's contract and the Aave markets…</p></section>`;
+  root.innerHTML = loadingHtml({ label: "MAINNET", step: "Reading Stead's contract and the Aave markets", shape: "form" });
 
   const drawMarket = () => {
     const box = root.querySelector<HTMLElement>("[data-mn-market]");
@@ -209,7 +210,7 @@ export function mountMainnet(root: HTMLElement): () => void {
     const signal = marketStop.signal;
     const k = chain;
     box.setAttribute("aria-busy", "true");
-    if (!box.innerHTML.trim()) box.innerHTML = `<section class="st-panel st-sect"><p class="st-empty">Reading Aave on ${esc(name(k))}…</p></section>`;
+    if (!box.innerHTML.trim()) box.innerHTML = `<section class="st-panel st-sect"><p class="st-reading st-reading--inline"><span class="st-reading-lamp" aria-hidden="true"></span>Reading Aave on ${esc(name(k))}</p></section>`;
     feedOf(k).then(
       ({ feed, live }) => {
         if (gone || signal.aborted) return;

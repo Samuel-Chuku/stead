@@ -287,6 +287,25 @@ const CHAIN_WORD: Record<string, string> = { "base-sepolia": "Base Sepolia", "ar
 /** A capital row's collateral: the asset and amount (an older feed answers with `weth` only). */
 const held = (c: BoardSteward["capital"][number]) => ({ asset: c.asset ?? "WETH", units: c.units ?? c.weth ?? "0", decimals: c.decimals ?? 18 });
 const tokenAmt = (units: string, decimals: number) => (Number(BigInt(units) / 10n ** BigInt(Math.max(0, decimals - 6))) / 1e6).toFixed(4);
+/** The CAPITAL cell: ETH and WETH together as the main figure (both are the collateral of the WETH
+ *  markets, 1:1), then one chip per chain in its colour with its amount, and any other collateral
+ *  (LINK on Sepolia) as a chip of its own. "—" when the feed didn't answer. */
+function capitalCell(b: BoardSteward | undefined): string {
+  if (!b) return `<span class="st-item-main">—</span><span class="st-item-sub">not read</span>`;
+  const per = new Map<string, bigint>();
+  const other: { chain: string; text: string }[] = [];
+  for (const c of b.capital) {
+    const h = held(c);
+    let v = BigInt(c.eth);
+    if (h.asset === "WETH") v += BigInt(h.units);
+    else if (h.units !== "0") other.push({ chain: c.chain, text: `${tokenAmt(h.units, h.decimals).replace(/\.?0+$/, "")} ${h.asset}` });
+    if (v > 0n) per.set(c.chain, (per.get(c.chain) ?? 0n) + v);
+  }
+  const total = [...per.values()].reduce((x, y) => x + y, 0n);
+  if (!total && !other.length) return `<span class="st-item-main">none</span><span class="st-item-sub">nothing at its home</span>`;
+  const chips = [...[...per].map(([k, v]) => chainChip(k, { label: eth(v.toString()) })), ...other.map((o) => chainChip(o.chain, { label: o.text }))].join("");
+  return `<span class="st-item-main">${total ? `${eth(total.toString())} ETH` : other.map((o) => esc(o.text)).join(", ")}</span><span class="st-item-sub st-capital-chips">${chips}</span>`;
+}
 const AI_WORD: Record<string, string> = { off: "off: the strategy's planner bids alone", own: "on, its own model", "near-ai-signed": "on, NEAR AI with signed answers" };
 function stewardsPage(rec: Records, live: boolean, board: BoardSteward[] | null) {
   const byAcct = new Map((board ?? []).map((b) => [b.account, b]));
@@ -309,6 +328,7 @@ function stewardsPage(rec: Records, live: boolean, board: BoardSteward[] | null)
         `<span class="st-item-who">${tile(s.name, 28)}<span><span class="st-item-main" title="${esc(s.account)}">${esc(nameOf(s.name))} <span class="st-steward-tag" data-tag="${tag}">${tag}</span></span><span class="st-item-sub">${sub}</span></span></span>`,
         liveChip(b),
         `<span class="st-item-main">${s.wins} won</span><span class="st-item-sub">of ${s.bids} bids</span>`,
+        capitalCell(b),
         `<span class="st-item-main">${usd(s.premiumUsd)}</span><span class="st-item-sub">premiums earned</span>`,
       ],
       details: [
@@ -334,7 +354,7 @@ function stewardsPage(rec: Records, live: boolean, board: BoardSteward[] | null)
   return `<section class="st-panel st-sect st-list" data-list>
     ${head("STEWARDS", "Stewards", "Anyone can run a steward and bid. Stead's own example strategies are tagged STEAD; stewards started from this site are the SWARM. Live means a signed report in the last 10 minutes; capital is read on chain from each steward's home.", live, rec.generated)}
     <div class="st-list-tools">${filter}<a class="st-secondary st-cut st-secondary--link" href="#/run"><span class="cut-label">Run your own steward</span></a></div>
-    ${list("st-items--stewards", ["STEWARD", "STATUS", "WON", "EARNED"], items, "No steward registered.", false)}
+    ${list("st-items--stewards", ["STEWARD", "STATUS", "WON", "CAPITAL", "EARNED"], items, "No steward registered.", false)}
   </section>`;
 }
 

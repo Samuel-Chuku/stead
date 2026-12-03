@@ -1,5 +1,6 @@
 // The rescue page: one recorded rescue, everything on it read from its event log (the chains) and,
 // for the cost chart, the same position run along a real price path (labelled as such).
+import { loadingHtml } from "../loading";
 import type { CostPath } from "../../../stewards/src/costpath";
 import type { Evidence, RescueEvent, RescueLog, StewardId } from "../../../stewards/src/rescuelog";
 import { fmtAmt, tileHtml } from "../board/model";
@@ -68,7 +69,7 @@ const numRoll = (n: string, unit = "") => `<span class="st-num" data-roll>${n}</
 export async function mountRescue(root: HTMLElement, urls: string | string[]) {
   const list = Array.isArray(urls) ? urls : [urls];
   let replayUrl = list[list.length - 1];
-  root.innerHTML = `<section class="st-panel st-page"><div class="st-label">RESCUES</div><p class="st-empty">Loading the recorded rescue…</p></section>`;
+  root.innerHTML = loadingHtml({ label: "RESCUES", step: "Loading the recorded rescue", shape: "board" });
   let log: RescueLog;
   let path: CostPath | null = null;
   try {
@@ -374,7 +375,7 @@ export async function mountProofs(root: HTMLElement, replays: { id: string; url:
   const main = o.net === "mainnet";
   const bar = o.bar ?? "";
   const evm = main ? "EVM" : "Sepolia";
-  root.innerHTML = `${bar}<section class="st-panel st-page"><div class="st-label">PROOFS</div><p class="st-empty">Loading the recorded rescues…</p></section>`;
+  root.innerHTML = `${bar}${loadingHtml({ label: "PROOFS", step: "Loading the recorded rescues", shape: "form" })}`;
   let logs: RescueLog[];
   try {
     logs = await Promise.all(replays.map(async (r) => {

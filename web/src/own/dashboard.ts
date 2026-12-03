@@ -8,6 +8,7 @@
 // straight to the position's address (shown with a QR code); every step after that is a NEAR call.
 // One NEAR account may own several positions: the page shows one (remembered per account, else the
 // newest), and an empty one offers to open a new position beside it.
+import { loadingHtml } from "../loading";
 import { connectNear, disconnectNear, nearAccount, onNearAccount, setNearNetwork, steadCall } from "../wallet/near";
 import { createPublicClient, createWalletClient, custom, fallback, getAddress as getAddr, http, parseAbi, parseUnits, type Address, type Hex } from "viem";
 import { mainnet } from "viem/chains";
@@ -1299,7 +1300,7 @@ export function mountDash(root: HTMLElement): () => void {
   /** The "Fund position" dialog: what to send, the address large with a copy button, its QR code,
    *  and the position's balances, live. Ethereum mainnet only. */
   function fundHtml(): string {
-    if (!s?.pos?.evm_address) return `<p class="st-empty">Reading the position…</p>`;
+    if (!s?.pos?.evm_address) return `<p class="st-reading st-reading--inline"><span class="st-reading-lamp" aria-hidden="true"></span>Reading the position</p>`;
     const f = facts();
     const fp = fundAsk({ registered: f.registered, locked: f.locked, claimOpen: f.claimOpen, ethWei: s.posBal.eth, upfrontWei: gas.txUpfrontWei, gasWaitWei: gasWait, dueUnits: buybackDue(owedUnits(), s.posBal.coll) });
     if (fp.kind === "none") return "";
@@ -1738,7 +1739,7 @@ export function mountDash(root: HTMLElement): () => void {
     </button></li>`;
   }
   function protListHtml(): string {
-    if (!s?.pos) return `<p class="st-empty">Reading the position…</p>`;
+    if (!s?.pos) return `<p class="st-reading st-reading--inline"><span class="st-reading-lamp" aria-hidden="true"></span>Reading the position</p>`;
     const { rows, noBids } = protectionRows(stories().map((x) => x.rescue), s.pos.id);
     const head = (extra = "") => `<div class="st-dash-jhead"><span class="st-label">EVERY RESCUE · NEWEST FIRST</span>${extra}</div>`;
     const loading = histState === "loading" || histState === "idle";
@@ -1831,7 +1832,7 @@ export function mountDash(root: HTMLElement): () => void {
   /** The risk details: the three lines and how far the collateral can fall to each, the loan-to-value
    *  against Aave's limits, and what Stead does about it, for this position. */
   function riskHtml(): string {
-    if (!s?.pos || !s.acct) return `<p class="st-empty">Reading the position…</p>`;
+    if (!s?.pos || !s.acct) return `<p class="st-reading st-reading--inline"><span class="st-reading-lamp" aria-hidden="true"></span>Reading the position</p>`;
     const a = s.acct;
     const hf = s.hf;
     const price = s.prices.coll;
@@ -2242,7 +2243,7 @@ export function mountDash(root: HTMLElement): () => void {
     const body = near && listMode && owned?.length
       ? listHtml()
       : near && listMode && owned === null
-      ? `<p class="st-empty">Reading your positions…</p>`
+      ? `<p class="st-reading st-reading--inline"><span class="st-reading-lamp" aria-hidden="true"></span>Reading your positions</p>`
       : !s
       ? `<p class="st-empty">${near ? "Reading the contract and Ethereum…" : ""}</p>`
       : fresh
@@ -2523,7 +2524,7 @@ export function mountDash(root: HTMLElement): () => void {
   bindCrowns();
   let stopNear: () => void = () => {};
   void (async () => {
-    root.innerHTML = `<section class="st-panel st-page"><div class="st-label">YOUR AAVE POSITION · MAINNET</div><p class="st-empty">Loading the wallets…</p></section>`;
+    root.innerHTML = loadingHtml({ label: "YOUR AAVE POSITION · MAINNET", step: "Connecting the wallets", shape: "position" });
     try {
       near = await nearAccount();
     } catch (e) {

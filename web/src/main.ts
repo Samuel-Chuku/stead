@@ -1,6 +1,7 @@
 // Stead front end: the app shell (sidebar, mobile drawer, theme switch) and hash routes.
 // Pages fill the content column; the shell holds no data of its own.
 import { chainChip } from "./chainchip";
+import { loadingHtml, loadingStep } from "./loading";
 import { icon, logo, type IconName } from "./icons";
 import { startAgoTicker } from "./time";
 import { mountReplay } from "./board/player";
@@ -281,7 +282,7 @@ function fill(r: Route) {
     // nothing live right now: open on a recorded rescue instead of an empty board (LIVE is one click)
     let gone = false;
     unmount = () => void (gone = true);
-    content.innerHTML = `<section class="st-panel st-page"><div class="st-label">LIVE AUCTIONS</div><p class="st-empty">Looking for a live rescue…</p></section>`;
+    content.innerHTML = loadingHtml({ label: "LIVE AUCTIONS", step: "Looking for a live rescue", shape: "board" });
     void fetch(`${liveFeedUrl()}/live.json`, { signal: AbortSignal.timeout(4000), cache: "no-store" })
       .then((x) => x.json())
       .then((j) => (j.rescues ?? []).length > 0, () => false)
@@ -342,7 +343,7 @@ function fill(r: Route) {
     unmount = mountHow(content);
   } else if (r === "try") {
     // the wallet libraries load only here (a few hundred KB): say so while they download
-    content.innerHTML = `<section class="st-panel st-page" aria-busy="true"><div class="st-label">PROTECT AN AAVE POSITION</div><p class="st-empty">Loading the wallet tools…</p></section>`;
+    content.innerHTML = loadingHtml({ label: "PROTECT AN AAVE POSITION", step: "Loading the wallet tools", shape: "position" });
     let stop = () => {};
     let gone = false;
     unmount = () => {
@@ -359,6 +360,7 @@ function fill(r: Route) {
         .map(([k, pair]) => `<a class="st-demo-chainbtn" href="?${k === "sepolia" ? "" : `chain=${k}`}#/try" aria-pressed="${k === chain}">${chainChip(k)}<span class="st-demo-chainpair">${pair}</span></a>`)
         .join("")}</div><div data-trybody></div>`;
       body = content.querySelector<HTMLElement>("[data-trybody]")!;
+      body.innerHTML = loadingHtml({ label: "PROTECT AN AAVE POSITION", step: "Loading the wallet tools", shape: "position" });
     }
     if (chain && chain !== "sepolia") {
       void import("./own/trychain").then((m) => (gone ? undefined : (stop = m.mountTryChain(body, chain as "base-sepolia" | "arbitrum-sepolia"))));
@@ -367,7 +369,7 @@ function fill(r: Route) {
         .then(() => import("./own/page"))
         .then((m) => (gone ? undefined : (stop = m.mountOwn(body))));
   } else if (r === "borrow") {
-    content.innerHTML = `<section class="st-panel st-page" aria-busy="true"><div class="st-label">BORROW FROM NEAR</div><p class="st-empty">Loading the wallet tools…</p></section>`;
+    content.innerHTML = loadingHtml({ label: "BORROW FROM NEAR", title: "Aave on Ethereum, Base and now Arbitrum, run from your NEAR wallet", lede: "One NEAR account opens and runs an Aave position on every chain Stead supports. No EVM wallet, no EVM key: NEAR's MPC network signs for the position by the contract's rules, and for your home address when you approve it.", step: "Loading the wallet tools", shape: "borrow" });
     let stop = () => {};
     let gone = false;
     unmount = () => {
@@ -376,9 +378,9 @@ function fill(r: Route) {
     };
     void import("./own/polyfill")
       .then(() => import("./borrow/page"))
-      .then((m) => (gone ? undefined : (stop = m.mountBorrow(content))));
+      .then((m) => (gone ? undefined : (loadingStep(content, "Reading the contract"), (stop = m.mountBorrow(content)))));
   } else if (r === "run") {
-    content.innerHTML = `<section class="st-panel st-page" aria-busy="true"><div class="st-label">RUN A STEWARD</div><p class="st-empty">Loading the wallet tools…</p></section>`;
+    content.innerHTML = loadingHtml({ label: "RUN A STEWARD", step: "Loading the wallet tools", shape: "form" });
     let stop = () => {};
     let gone = false;
     unmount = () => {
@@ -428,6 +430,29 @@ function render() {
   fill(r);
   fillStatus();
   document.title = `${PAGES[r].title} · Stead`;
+  warmOnIntent(app);
+}
+
+/** The wallet pages' code (a few hundred KB) starts downloading the moment a pointer or the keyboard
+ *  reaches their menu link, so most of it is in by the click. Each is fetched at most once. */
+const WARM: Partial<Record<Route, () => Promise<unknown>>> = {
+  try: () => import("./own/polyfill").then(() => import("./own/page")),
+  borrow: () => import("./own/polyfill").then(() => import("./borrow/page")),
+  run: () => import("./own/polyfill").then(() => import("./run/page")),
+  live: () => import("./board/live"),
+};
+const warmed = new Set<string>();
+let warmBound = false;
+function warmOnIntent(root: HTMLElement) {
+  if (warmBound) return;
+  warmBound = true;
+  const go = (e: Event) => {
+    const r = (e.target as HTMLElement).closest<HTMLElement>("[data-route]")?.dataset.route as Route | undefined;
+    if (!r || warmed.has(r) || !WARM[r]) return;
+    warmed.add(r);
+    void WARM[r]!().catch(() => warmed.delete(r));
+  };
+  for (const ev of ["pointerover", "focusin", "touchstart"]) root.addEventListener(ev, go, { passive: true });
 }
 
 /** The sidebar's status card, from the contracts' records: how Sepolia readings are proven and how many stewards are registered. */

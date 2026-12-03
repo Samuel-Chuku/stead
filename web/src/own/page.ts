@@ -7,6 +7,7 @@
 // Everything that differs between them lives in one object per network (./net.ts).
 // Every step is chosen from chain state, so a reload picks up where it was; every transaction the
 // visitor signs is listed with its link. Nothing here holds a key: the wallets sign.
+import { loadingHtml } from "../loading";
 import { connectNear, nearAccount, onNearAccount, setNearNetwork, steadCall } from "../wallet/near";
 import { createPublicClient, createWalletClient, custom, fallback, http, parseAbi, type Address, type Hex } from "viem";
 import { mainnet, sepolia } from "viem/chains";
@@ -1201,7 +1202,7 @@ export function mountOwn(root: HTMLElement): () => void {
   }
 
   void (async () => {
-    main.innerHTML = `<section class="st-panel st-page"><div class="st-label">PROTECT AN AAVE POSITION${MAIN ? " · MAINNET" : ""}</div><p class="st-empty">Loading the wallets…</p></section>`;
+    main.innerHTML = loadingHtml({ label: `PROTECT AN AAVE POSITION${MAIN ? " · MAINNET" : ""}`, step: "Connecting the wallets", shape: "position" });
     await initNear().catch((e) => (error = `NEAR wallets could not load (${(e as Error).message}).`));
     const eth = (window as any).ethereum;
     if (eth && !evmOff()) {

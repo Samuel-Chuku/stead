@@ -205,3 +205,31 @@ select optgroup { font-weight: 700; }
 .st-cluster-tile.is-test .st-cluster-icon { background: transparent; color: var(--c); }
 .st-cluster-tile.st-chain--arbitrum.is-test .st-cluster-icon { color: var(--st-chain-arbitrum-edge); }
 .st-cluster-name { font: 600 10px/1.2 var(--st-font-head); letter-spacing: .05em; text-transform: uppercase; text-align: center; color: var(--st-ink); }
+
+/* loading: the page's outline while its code and its reads arrive. A READING lamp names the step;
+   the outlines step in once, no shimmer; still under reduced motion. */
+.st-loading { display: flex; flex-direction: column; gap: 12px; }
+.st-loading-title { margin: 0; }
+.st-loading-lede { margin: 0; max-width: 72ch; color: var(--st-quiet); }
+.st-reading { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 11px var(--st-font-head); letter-spacing: var(--st-tracking-label); color: var(--st-quiet); }
+.st-reading-lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--st-ink); animation: st-blink 1.2s steps(2, jump-none) infinite; }
+.st-ghosts { display: flex; flex-direction: column; gap: 12px; }
+.st-ghost-row { display: flex; gap: 12px; }
+.st-ghost-row > * { flex: 1; }
+.st-ghost-split > :first-child { flex: 0 0 34%; }
+.st-ghost-split--side > :first-child { flex: 0 0 30%; }
+.st-ghost-col { display: flex; flex-direction: column; gap: 8px; }
+.st-ghost-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.st-ghost-tiles > * { flex: 0 0 48px; }
+.st-ghost-buttons > * { flex: 0 0 120px; }
+.st-ghost { display: block; height: var(--h, 40px); border: 1px solid var(--st-hair); background: transparent; animation: st-rise 240ms steps(4, end) both; }
+.st-ghosts > :nth-child(2) .st-ghost, .st-ghosts > :nth-child(2).st-ghost-row > .st-ghost { animation-delay: 60ms; }
+.st-ghosts > :nth-child(3) .st-ghost, .st-ghosts > :nth-child(3).st-ghost-row > .st-ghost { animation-delay: 120ms; }
+@media (max-width: 900px) {
+  .st-ghost-split { flex-direction: column; }
+  .st-ghost-split > :first-child { flex: none; }
+  .st-ghost-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) { .st-reading-lamp, .st-ghost { animation: none; } }
+/* an in-page reading line: the lamp, in sentence case */
+.st-reading--inline { font: 500 14px var(--st-font-head); letter-spacing: 0; padding: 8px 0; }

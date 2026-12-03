@@ -1,5 +1,6 @@
 // REPLAY mode: plays a recorded log against the page's clock (pacing in pace.ts). PLAY / PAUSE only.
 // The board is redrawn from (log, t) every frame; nothing animates on its own timer.
+import { loadingHtml } from "../loading";
 import type { RescueLog } from "../../../stewards/src/rescuelog";
 import { boardAt, duration, type Board } from "./model";
 import { flowList, flowOf, txLink } from "./closing";
@@ -12,7 +13,7 @@ import { chainHeading } from "../chainchip";
 const LEAD_IN = -3; // seconds of calm before the trigger
 
 export async function mountReplay(root: HTMLElement, url: string, choice?: { replays: ReplayChoice[]; current: string; onPick: (id: string) => void; onMode?: (m: BoardMode) => void; note?: string }) {
-  root.innerHTML = `<section class="st-panel st-page"><div class="st-label">LIVE AUCTIONS</div><p class="st-empty">Loading the recorded rescue…</p></section>`;
+  root.innerHTML = loadingHtml({ label: "LIVE AUCTIONS", step: "Loading the recorded rescue", shape: "board" });
   let log: RescueLog;
   try {
     const r = await fetch(url);

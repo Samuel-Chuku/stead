@@ -128,7 +128,7 @@ export function mountHow(root: HTMLElement): () => void {
         </div>
         <label class="st-select"><span class="st-select-label">Run</span><select data-run-select disabled><option>Loading…</option></select></label>
       </div>
-      <div data-run-chart><p class="st-empty">Loading the runs…</p></div>
+      <div data-run-chart><p class="st-reading st-reading--inline"><span class="st-reading-lamp" aria-hidden="true"></span>Loading the runs</p></div>
     </section>
 
     <section class="st-panel st-sect">

@@ -6,6 +6,7 @@ import { isHouse } from "../../../stewards/src/rescuelog";
 import type { WebRuns } from "../../../stewards/src/trailcheck";
 import type { Move, RescueView, StewardView } from "../../../stewards/src/stewardview";
 import { icon } from "../icons";
+import { chainChip } from "../chainchip";
 import { tileHtml } from "../board/model";
 import { ago } from "../time";
 
@@ -48,9 +49,12 @@ function runSection(r: Run, i: number): string {
     .sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))
     .map(([step, entries]) => ({ step, entries: entries.sort((x, y) => x.at.localeCompare(y.at)) }));
   const all = r.confirmed === r.total;
+  // the chains its transactions ran on, as their coloured chips: NEAR first, then each EVM chain
+  const keys = [...new Set(r.entries.map((e) => (e.chain.startsWith("near") ? "near" : e.chain)))].filter((k) => !k.endsWith("-copy"));
+  const chips = [...keys.filter((k) => k === "near"), ...keys.filter((k) => k !== "near")].map((k) => chainChip(k)).join("");
   const state = r.state.checked ? (r.state.matches ? "matches the recording" : "differs from the recording") : "not compared";
   return `
-  <details class="st-mn-trail" data-run="${i}"><summary><span class="st-mn-trail-t">${esc(r.title.split(":")[0])}</span><span class="st-mn-trail-d">${ago(Date.parse(r.started))}</span><span class="st-chip${all ? " st-chip--rescued" : ""}">${r.confirmed}/${r.total} ON CHAIN</span><span class="st-item-caret" aria-hidden="true"></span></summary>
+  <details class="st-mn-trail" data-run="${i}"><summary><span class="st-mn-trail-t">${esc(r.title.split(":")[0])}</span><span class="st-mn-trail-chains">${chips}</span><span class="st-mn-trail-d">${ago(Date.parse(r.started))}</span><span class="st-chip${all ? " st-chip--rescued" : ""}">${r.confirmed}/${r.total} ON CHAIN</span><span class="st-item-caret" aria-hidden="true"></span></summary>
   <section class="st-panel st-sect st-mn-runs">
     <div class="st-sect-head">
       <div>
