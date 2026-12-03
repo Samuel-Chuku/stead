@@ -20,6 +20,8 @@ export function parseRunners(spec: string): Record<string, string> {
 /** The runner and the path it is asked for, or null (not found). `fallback` is the Sepolia runner. */
 export function demoRoute(path: string, fallback: string, runners: Record<string, string>): { base: string; path: string } | null {
   const m = /^\/demo\/([a-z][a-z-]*)(\/[a-z]+)$/.exec(path);
+  // Sepolia's runner is the default one: /demo/sepolia/<endpoint> is the same as /demo/<endpoint>
+  if (m && m[1] === "sepolia" && !runners.sepolia) return (DEMO_ENDPOINTS as readonly string[]).includes(`/demo${m[2]}`) && fallback ? { base: fallback, path: `/demo${m[2]}` } : null;
   if (m && runners[m[1]]) {
     const p = `/demo${m[2]}`;
     return (DEMO_ENDPOINTS as readonly string[]).includes(p) ? { base: runners[m[1]], path: p } : null;

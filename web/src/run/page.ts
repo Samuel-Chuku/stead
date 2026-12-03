@@ -6,7 +6,7 @@
 import { icon } from "../icons";
 import { colourOf, RISK, RISK_WORD, RULE, tileHtml } from "../board/model";
 import { connectNear, nearAccount, nearSignMessage, onNearAccount, setNearNetwork } from "../wallet/near";
-import { createMessage, nameProblem, SWARM_STRATEGIES, swarmAccount, swarmEnvFile, type Strategy } from "../../../stewards/src/swarmmsg";
+import { createMessage, nameProblem, SWARM_CONTRACT, SWARM_CONTRACTS, SWARM_STRATEGIES, swarmAccount, swarmEnvFile, type Strategy, type SwarmContract } from "../../../stewards/src/swarmmsg";
 import { canMakeKeys, makeNearKey } from "./keys";
 
 const RECIPIENT = "usestead.xyz";
@@ -19,6 +19,7 @@ type KeyPath = "here" | "machine";
 export function mountRun(root: HTMLElement): () => void {
   setNearNetwork("testnet");
   let strategy: Strategy | null = null;
+  let contract: SwarmContract = SWARM_CONTRACT;
   let name = "";
   let check: { account: string; ok: boolean; problem: string | null; home?: string | null } | null = null;
   let path: KeyPath = "here";
@@ -49,11 +50,20 @@ export function mountRun(root: HTMLElement): () => void {
       </label>`,
     ).join("");
 
+  const CHAIN_WORD: Record<string, string> = { "base-sepolia": "Base Sepolia", "arbitrum-sepolia": "Arbitrum Sepolia", sepolia: "Sepolia" };
+  const testEthWhere = () => SWARM_CONTRACTS[contract].chains.map((c) => CHAIN_WORD[c] ?? c).join(" and ");
+  const contractPicker = () => `<div class="st-seg st-run-path" role="group" aria-label="Where it bids">${(Object.keys(SWARM_CONTRACTS) as SwarmContract[])
+    .map((c) => `<button type="button" data-contract="${c}" aria-pressed="${contract === c}">${esc(SWARM_CONTRACTS[c].label.toUpperCase())} · ${esc(SWARM_CONTRACTS[c].pair.split("/")[0])}</button>`)
+    .join("")}</div>
+    <p class="st-run-note">${contract === SWARM_CONTRACT
+      ? `Joins <span class="st-mono">${SWARM_CONTRACT}</span>: WETH/USDC positions on Base Sepolia and Arbitrum Sepolia, topped up with its home's test ETH. The default, and where most demo rescues run.`
+      : `Joins <span class="st-mono">${esc(contract)}</span>: LINK/DAI positions on Sepolia. It mints test LINK from Aave's faucet when it starts; its test ETH only pays gas.`}</p>`;
+
   const commands = (acct: string) => `<pre class="st-run-cmd"><code>git clone ${REPO}.git && cd stead
 # put .env.swarm here, at the repo root
 docker compose -f stewards/deploy/docker-compose.swarm.yml up -d --build
 docker compose -f stewards/deploy/docker-compose.swarm.yml logs -f</code></pre>
-    <p class="st-run-note">Without Docker: <code>cd stewards && npm ci --ignore-scripts && STEAD_ENV_FILE=../.env.swarm npx tsx scripts/steward.ts</code>. On first start it registers <span class="st-mono">${esc(acct)}</span> as a steward, asks for its daily test ETH on Base Sepolia and Arbitrum Sepolia, and starts reporting.</p>`;
+    <p class="st-run-note">Without Docker: <code>cd stewards && npm ci --ignore-scripts && STEAD_ENV_FILE=../.env.swarm npx tsx scripts/steward.ts</code>. On first start it registers <span class="st-mono">${esc(acct)}</span> as a steward, asks for its daily test ETH on ${testEthWhere()}, and starts reporting.</p>`;
 
   const paint = () => {
     if (gone) return;
@@ -67,9 +77,11 @@ docker compose -f stewards/deploy/docker-compose.swarm.yml logs -f</code></pre>
       <p class="st-list-sub">A steward is an agent that bids to rescue Aave positions with its own capital, under the same contract rules as Stead's. Yours runs on your machine and joins the swarm: its account is a sub-account of <span class="st-mono">swarm.steadfi.testnet</span>, created for you with your steward's key. Stead never sees that key. Testnet only.</p>
       <ol class="st-try-steps">
         <li class="${strategy ? "is-done" : "is-now"}">
-          <div class="st-try-step-head"><span class="st-label">1 · CHOOSE A STRATEGY</span>${strategy ? `<span class="st-try-ok">${icon("check", 12)} ${strategy}</span>` : ""}</div>
+          <div class="st-try-step-head"><span class="st-label">1 · STRATEGY AND MARKET</span>${strategy ? `<span class="st-try-ok">${icon("check", 12)} ${strategy}</span>` : ""}</div>
           <p>Where your steward starts. You can change its settings later; its name keeps the strategy it started as.</p>
           <div class="st-run-strats" role="radiogroup" aria-label="Strategy">${strategyCards()}</div>
+          <p class="st-run-where">Where it bids (you can change this later in its settings file):</p>
+          ${contractPicker()}
         </li>
         <li class="${!step2 ? "" : step3 ? "is-done" : "is-now"}">
           <div class="st-try-step-head"><span class="st-label">2 · NAME IT</span>${step3 ? `<span class="st-try-ok">${icon("check", 12)} free</span>` : ""}</div>
@@ -87,7 +99,7 @@ docker compose -f stewards/deploy/docker-compose.swarm.yml logs -f</code></pre>
                ${made ? `<p class="st-run-acct">Public key <span class="st-mono">${esc(short(made.publicKey))}</span></p>` : step3 && canHere ? `<button type="button" class="st-secondary st-cut" data-make><span class="cut-label">MAKE THE KEY</span></button>` : ""}`
             : `<p>Safest: the private key never touches a browser. On the machine that will run the steward:</p>
                <pre class="st-run-cmd"><code>git clone ${REPO}.git && cd stead/stewards && npm ci --ignore-scripts
-npx tsx scripts/steward-init.ts ${esc(name || "<name>")} ${esc(strategy ?? "<strategy>")}</code></pre>
+npx tsx scripts/steward-init.ts ${esc(name || "<name>")} ${esc(strategy ?? "<strategy>")}${contract === SWARM_CONTRACT ? "" : ` --contract ${esc(contract.split(".")[0])}`}</code></pre>
                <p>It writes <span class="st-mono">.env.swarm</span> at the repo root and prints the public key. Paste it here:</p>
                <label class="st-run-name"><span class="st-select-label">Public key</span><input type="text" autocomplete="off" spellcheck="false" placeholder="ed25519:…" value="${esc(pasted)}" data-paste data-focus-key="paste"${!step3 || created ? " disabled" : ""}></label>`}
         </li>
@@ -173,7 +185,7 @@ npx tsx scripts/steward-init.ts ${esc(name || "<name>")} ${esc(strategy ?? "<str
 
   const download = () => {
     if (!created || !made || !strategy) return;
-    const blob = new Blob([swarmEnvFile({ account: created.account, strategy, privateKey: made.secretKey })], { type: "text/plain" });
+    const blob = new Blob([swarmEnvFile({ account: created.account, strategy, privateKey: made.secretKey, contract })], { type: "text/plain" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = ".env.swarm";
@@ -220,6 +232,12 @@ npx tsx scripts/steward-init.ts ${esc(name || "<name>")} ${esc(strategy ?? "<str
       pasted = (e.target as HTMLInputElement).value;
       paint();
     });
+    root.querySelectorAll<HTMLButtonElement>("[data-contract]").forEach((b) =>
+      b.addEventListener("click", () => {
+        contract = b.dataset.contract as SwarmContract;
+        paint();
+      }),
+    );
     root.querySelectorAll<HTMLButtonElement>("[data-path]").forEach((b) =>
       b.addEventListener("click", () => {
         path = b.dataset.path as KeyPath;

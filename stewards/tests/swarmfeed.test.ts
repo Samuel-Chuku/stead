@@ -31,7 +31,7 @@ function setup(over: Partial<{ stewards: string[]; removed: string[]; keyOk: boo
       return o.keyOk;
     },
     async balances(chain) {
-      return chain === "base-sepolia" ? { eth: 10n ** 16n, weth: 0n } : { eth: 0n, weth: 2n * 10n ** 15n };
+      return chain === "base-sepolia" ? { eth: 10n ** 16n, units: 0n } : chain === "arbitrum-sepolia" ? { eth: 0n, units: 2n * 10n ** 15n } : { eth: 0n, units: 5n * 10n ** 18n };
     },
   };
   const f = swarmFeed({ contracts: [C], mpc: "v1.signer-prod.testnet", io, now: () => t });
@@ -103,7 +103,11 @@ describe("the board", () => {
     await s.f.refreshCapital();
     const a: any = (await s.f.list() as any).stewards.find((x: any) => x.account === ALICE);
     expect(a.home).toMatch(/^0x[0-9a-fA-F]{40}$/);
-    expect(a.capital).toEqual([{ chain: "base-sepolia", eth: "10000000000000000", weth: "0" }, { chain: "arbitrum-sepolia", eth: "0", weth: "2000000000000000" }]);
+    expect(a.capital).toEqual([
+      { chain: "base-sepolia", eth: "10000000000000000", asset: "WETH", units: "0", decimals: 18 },
+      { chain: "arbitrum-sepolia", eth: "0", asset: "WETH", units: "2000000000000000", decimals: 18 },
+      { chain: "sepolia", eth: "0", asset: "LINK", units: "5000000000000000000", decimals: 18 },
+    ]);
     expect(a.report).not.toHaveProperty("capital");
   });
 });

@@ -62,7 +62,7 @@ const followed = new Set(contracts);
 const swarm = swarmFeed({
   contracts,
   mpc: "v1.signer-prod.testnet",
-  io: chainIo(rd, { "base-sepolia": "0x4200000000000000000000000000000000000006", "arbitrum-sepolia": "0x1dF462e2712496373A347f8ad10802a5E95f053D" }),
+  io: chainIo(rd),
   stateFile: process.env.SWARM_STATE_FILE || undefined,
   log: (m) => console.log(m),
 });

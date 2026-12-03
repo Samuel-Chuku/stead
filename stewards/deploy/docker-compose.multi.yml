@@ -59,6 +59,8 @@ services:
       STEWARD_CAPACITY: WETH:0.016,LINK:100,WBTC:0.05
       # WETH markets: top up with the home's own ETH through Aave's gateway
       STEWARD_TOPUP_FROM_ETH: "true"
+      # the demo runner refuels these homes; the daily test ETH is for stewards started by others
+      STEWARD_TESTETH: "off"
       STEWARD_PATIENT_HOME: "0xbED3E1e8353b833EaB4996d75A96Fe107F833329"
       STEWARD_SWIFT_HOME: "0xAd3Ac314FC0223bAD40F7c8640861606210df288"
       STEWARD_DEEP_HOME: "0xb40990ABA32703d7F3bb01948831F0df5B61E7b8"

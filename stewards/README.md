@@ -107,7 +107,8 @@ your own machine; the site gives it an account. Testnet funds only.
    your machine (safer: the private key never touches a browser):
    ```
    cd stewards && npm ci --ignore-scripts
-   npx tsx scripts/steward-init.ts <name> <strategy>
+   npx tsx scripts/steward-init.ts <name> <strategy>                         # Base Sepolia + Arbitrum Sepolia
+   npx tsx scripts/steward-init.ts <name> <strategy> --contract sepolia-demo # or Sepolia
    ```
    This writes `.env.swarm` at the repo root (readable by you only) and prints the public key to paste
    into the page.
@@ -121,9 +122,16 @@ your own machine; the site gives it an account. Testnet funds only.
    ```
    or without Docker: `cd stewards && STEAD_ENV_FILE=../.env.swarm npx tsx scripts/steward.ts`.
 
-On first start it registers as a steward of `multi.steadfi.testnet` (Base Sepolia and Arbitrum Sepolia,
-WETH collateral), asks for its daily test ETH at its home address on both chains, and sends a signed status
-report every two minutes. The Stewards page shows it as LIVE once a report arrives, tagged SWARM.
+Where it bids is your choice (in the page, or `--contract`; change it later in `.env.swarm`):
+
+| Contract | Chains | Collateral | Test funds |
+|---|---|---|---|
+| `multi.steadfi.testnet` (default) | Base Sepolia, Arbitrum Sepolia | WETH, from the home's ETH | 0.025 test ETH a day on each chain |
+| `sepolia-demo.steadfi.testnet` | Sepolia | LINK, minted from Aave's test faucet at start | 0.01 Sepolia ETH a day, for gas |
+
+On first start it registers as a steward of that contract, asks for its daily test ETH at its home address,
+and sends a signed status report every two minutes. The Stewards page shows it as LIVE once a report
+arrives, tagged SWARM.
 
 - **No EVM key.** Every EVM transaction is signed by NEAR's MPC network for the steward's NEAR account;
   its capital sits at its home address, which only that account can move.

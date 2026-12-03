@@ -24,7 +24,7 @@ import { marketAssets } from "../src/market.js";
 import { view } from "../src/near.js";
 import { DEMO, DEMO_KINDS, STEP_TEXT, BREAK_TEXT, allowancePerDay, checkTry, type RunTx, checkSigners, freshGate, refuelPlan, route, visitorOf, MAX_BODY, type Budget, type GateState, type Step } from "../src/demogate.js";
 import { DemoRun, tokenSource, type DemoSlot } from "../src/demorun.js";
-import { TESTETH, checkTestEthLimits, checkTestEthRequest, freshTestEth, recordTestEth, type TestEthState } from "../src/testeth.js";
+import { checkTestEthLimits, testEthOf, checkTestEthRequest, freshTestEth, recordTestEth, type TestEthState } from "../src/testeth.js";
 import { deriveHome, mpcAccount } from "../src/mpcsign.js";
 import { scrub } from "../src/chainread.js";
 import { sleep } from "../src/log.js";
@@ -417,7 +417,6 @@ async function fullAccessKey(accountId: string, publicKey: string): Promise<bool
 let testEthBusy = false;
 /** "Get test ETH": a NEAR-signed request; 0.025 ETH to the account's home address on this chain. */
 async function serveTestEth(body: string): Promise<{ status: number; json: unknown }> {
-  if (cfg.evm === "sepolia") return { status: 404, json: { error: "Sepolia has its own faucet" } };
   if (testEthBusy) return { status: 429, json: { error: "sending to someone else; try again in a few seconds" } };
   testEthBusy = true;
   try {
@@ -426,17 +425,17 @@ async function serveTestEth(body: string): Promise<{ status: number; json: unkno
     const v = checkTestEthRequest(body, cfg.evm, saved.testeth, now);
     if (!v.ok) return { status: v.status, json: { error: v.error } };
     if (!(await fullAccessKey(v.req.account, v.req.publicKey))) return { status: 403, json: { error: `that key isn't a full-access key of ${v.req.account}` } };
-    const lim = checkTestEthLimits(saved.testeth, v.key, now, await pub.getBalance({ address: reserve.address }));
+    const lim = checkTestEthLimits(saved.testeth, v.key, now, await pub.getBalance({ address: reserve.address }), cfg.evm);
     if (!lim.ok) return { status: lim.status, json: { error: lim.error, already: lim.already ?? null } };
     const to = await deriveHome(v.req.account, mpcAccount("testnet"));
     recordTestEth(saved.testeth, v.key, v.req.nonce, now, to);
     save(); // recorded before sending: a restart never sends twice
-    const hash = await reserve.sendTransaction({ to, value: TESTETH.amountWei, account: reserve.account!, chain: reserve.chain });
+    const hash = await reserve.sendTransaction({ to, value: testEthOf(cfg.evm).amountWei, account: reserve.account!, chain: reserve.chain });
     saved.testeth.served[v.key] = { ...saved.testeth.served[v.key], state: "sent", hash };
     save();
     await pub.waitForTransactionReceipt({ hash });
     say(`test ETH ${v.req.account} → ${to}: ${hash}`);
-    return { status: 200, json: { sent: { hash, to, wei: TESTETH.amountWei.toString(), chain: cfg.evm } } };
+    return { status: 200, json: { sent: { hash, to, wei: testEthOf(cfg.evm).amountWei.toString(), chain: cfg.evm } } };
   } catch (e) {
     say(`test ETH failed: ${scrub((e as Error).message)}`);
     return { status: 502, json: { error: "the send failed; nothing was sent twice. Try again in a minute." } };

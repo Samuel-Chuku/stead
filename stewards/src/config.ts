@@ -36,7 +36,10 @@ export const setting = (n: string): string | undefined => [process.env[n], fileE
  *  "base-sepolia" (testnet), "base" (Base mainnet, real funds), "arbitrum-sepolia" (testnet) or
  *  "arbitrum" (Arbitrum One, real funds). */
 const EVMS = ["sepolia", "ethereum", "base-sepolia", "base", "arbitrum-sepolia", "arbitrum"] as const;
-const EVM = (EVMS as readonly string[]).includes(process.env.STEAD_EVM ?? "") ? (process.env.STEAD_EVM as (typeof EVMS)[number]) : "fork";
+// The chain comes from the environment; a swarm steward's own settings file (STEAD_ENV_FILE) may name
+// it too. The repo's .env never does, so a local run without STEAD_EVM stays on the fork.
+const EVM_SETTING = process.env.STEAD_EVM ?? (process.env.STEAD_ENV_FILE ? fileEnv.STEAD_EVM : undefined);
+const EVM = (EVMS as readonly string[]).includes(EVM_SETTING ?? "") ? (EVM_SETTING as (typeof EVMS)[number]) : "fork";
 /** Which Aave deployment the EVM side talks to: Sepolia (default, and the local fork), Ethereum
  *  (STEAD_AAVE=ethereum, or Ethereum mainnet), or the chain's own on Base and Base Sepolia. */
 export const AAVE_BOOK: "sepolia" | "ethereum" | "base" | "base-sepolia" | "arbitrum" | "arbitrum-sepolia" =

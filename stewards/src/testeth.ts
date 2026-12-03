@@ -17,6 +17,12 @@ export const TESTETH = {
   recipient: TESTETH_RECIPIENT,
 } as const;
 
+/** Sepolia ETH is scarcer and only pays a steward's gas there (its collateral is minted test LINK):
+ *  a smaller amount, fewer a day. */
+export function testEthOf(chain: string): { amountWei: bigint; perDay: number } {
+  return chain === "sepolia" ? { amountWei: 10_000_000_000_000_000n, perDay: 10 } : { amountWei: TESTETH.amountWei, perDay: TESTETH.perDay };
+}
+
 import { TESTETH_RECIPIENT, testEthMessage } from "./testethmsg.js";
 export { testEthMessage };
 
@@ -68,12 +74,13 @@ export function checkTestEthRequest(body: string, chain: string, st: TestEthStat
 
 /** The limits, after the key is known to be the account's: once a day per account, a daily total,
  *  and the demo's reserve kept back. A key already served returns its first send. */
-export function checkTestEthLimits(st: TestEthState, key: string, now: number, reserveWei: bigint): { ok: true } | { ok: false; status: number; error: string; already?: { hash?: string; to?: string } } {
+export function checkTestEthLimits(st: TestEthState, key: string, now: number, reserveWei: bigint, chain = ""): { ok: true } | { ok: false; status: number; error: string; already?: { hash?: string; to?: string } } {
+  const t = testEthOf(chain);
   const prev = st.served[key];
   if (prev) return { ok: false, status: 429, error: prev.state === "sent" ? "already sent today to this account: try again tomorrow" : "a send for this account is in progress", already: { hash: prev.hash, to: prev.to } };
   const day = new Date(now).toISOString().slice(0, 10);
-  if (st.day === day && st.today >= TESTETH.perDay) return { ok: false, status: 429, error: "today's test ETH is used up: try again tomorrow" };
-  if (reserveWei < TESTETH.reserveFloorWei + TESTETH.amountWei) return { ok: false, status: 503, error: "the test ETH reserve is being refilled" };
+  if (st.day === day && st.today >= t.perDay) return { ok: false, status: 429, error: "today's test ETH is used up: try again tomorrow" };
+  if (reserveWei < TESTETH.reserveFloorWei + t.amountWei) return { ok: false, status: 503, error: "the test ETH reserve is being refilled" };
   return { ok: true };
 }
 

@@ -13,8 +13,8 @@ export type ChainIo = {
   view: (contract: string, method: string, args: object) => Promise<any>;
   /** True when publicKey is an access key of account (false when the account or key doesn't exist). */
   hasKey: (account: string, publicKey: string) => Promise<boolean>;
-  /** ETH and WETH (wei) of an address on an EVM testnet. */
-  balances: (chain: "base-sepolia" | "arbitrum-sepolia", address: Address) => Promise<{ eth: bigint; weth: bigint }>;
+  /** ETH and the chain's collateral token (smallest units) of an address on an EVM testnet. */
+  balances: (chain: CapitalChain, address: Address) => Promise<{ eth: bigint; units: bigint }>;
 };
 
 export type StewardEntry = {
@@ -26,8 +26,8 @@ export type StewardEntry = {
   lastReportAtMs: number | null;
   report: Report | null;
   home: string | null;
-  /** Read on chain, never from a report: wei as decimal strings, with when it was read. */
-  capital: { chain: string; eth: string; weth: string }[];
+  /** Read on chain, never from a report: smallest units as decimal strings, with when it was read. */
+  capital: { chain: string; eth: string; asset: string; units: string; decimals: number }[];
   capitalAtMs: number | null;
 };
 
@@ -36,7 +36,15 @@ const ROLES_FRESH_MS = 30_000;
 const KEY_MS = 10 * 60_000;
 const CAPITAL_MS = 5 * 60_000;
 const MAX_STEWARDS = 300;
-const CAPITAL_CHAINS = ["base-sepolia", "arbitrum-sepolia"] as const;
+/** The chains the swarm's contracts serve, and the collateral each tops up with. */
+export const CAPITAL_ASSETS = {
+  "base-sepolia": { asset: "WETH", decimals: 18, token: "0x4200000000000000000000000000000000000006" },
+  "arbitrum-sepolia": { asset: "WETH", decimals: 18, token: "0x1dF462e2712496373A347f8ad10802a5E95f053D" },
+  // Aave's Sepolia test LINK (the sepolia-demo market's collateral)
+  sepolia: { asset: "LINK", decimals: 18, token: "0xf8Fb3713D459D7C1018BD0A49D19b4C44290EBE5" },
+} as const;
+export type CapitalChain = keyof typeof CAPITAL_ASSETS;
+const CAPITAL_CHAINS = Object.keys(CAPITAL_ASSETS) as CapitalChain[];
 
 export function swarmFeed(o: { contracts: string[]; mpc: string; io: ChainIo; stateFile?: string; now?: () => number; log?: (m: string) => void }) {
   const now = o.now ?? Date.now;
@@ -132,7 +140,7 @@ export function swarmFeed(o: { contracts: string[]; mpc: string; io: ChainIo; st
       for (const chain of CAPITAL_CHAINS) {
         try {
           const b = await o.io.balances(chain, home as Address);
-          rows.push({ chain, eth: b.eth.toString(), weth: b.weth.toString() });
+          rows.push({ chain, eth: b.eth.toString(), asset: CAPITAL_ASSETS[chain].asset, units: b.units.toString(), decimals: CAPITAL_ASSETS[chain].decimals });
         } catch {
           // unreadable now: keep the last good reading for this chain
           const old = prev?.rows.find((x) => x.chain === chain);
@@ -181,7 +189,7 @@ function loadState(file?: string): ReportState {
 }
 
 /** The real chain I/O: NEAR views and access keys through the feed's reader, EVM balances on public RPCs. */
-export function chainIo(rd: { view: (c: string, m: string, a: object) => Promise<any>; rpc: (method: string, params: unknown, list?: string[], tries?: number) => Promise<any>; nodes: { current: string[] } }, weth: Record<string, Address>): ChainIo {
+export function chainIo(rd: { view: (c: string, m: string, a: object) => Promise<any>; rpc: (method: string, params: unknown, list?: string[], tries?: number) => Promise<any>; nodes: { current: string[] } }): ChainIo {
   const clients = new Map<string, ReturnType<typeof createPublicClient>>();
   const erc20 = parseAbi(["function balanceOf(address) view returns (uint256)"]);
   return {
@@ -202,8 +210,8 @@ export function chainIo(rd: { view: (c: string, m: string, a: object) => Promise
         c = createPublicClient({ transport: http(info.rpcs[0], { timeout: 8_000 }) });
         clients.set(chain, c);
       }
-      const [eth, w] = await Promise.all([c.getBalance({ address }), weth[chain] ? (c.readContract({ address: weth[chain], abi: erc20, functionName: "balanceOf", args: [address] }) as Promise<bigint>) : Promise.resolve(0n)]);
-      return { eth, weth: w };
+      const [eth, units] = await Promise.all([c.getBalance({ address }), c.readContract({ address: CAPITAL_ASSETS[chain].token, abi: erc20, functionName: "balanceOf", args: [address] }) as Promise<bigint>]);
+      return { eth, units };
     },
   };
 }

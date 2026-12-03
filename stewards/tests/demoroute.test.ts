@@ -16,6 +16,9 @@ describe("demo routing", () => {
   });
   it("an unknown chain or endpoint is not found", () => {
     expect(demoRoute("/demo/optimism-sepolia/start", "http://demo:8789", R)).toBeNull();
+    // Sepolia is the default runner: a steward on the Sepolia market asks /demo/sepolia/testeth
+    expect(demoRoute("/demo/sepolia/testeth", "http://demo:8789", R)).toEqual({ base: "http://demo:8789", path: "/demo/testeth" });
+    expect(demoRoute("/demo/sepolia/nothing", "http://demo:8789", R)).toBeNull();
     expect(demoRoute("/demo/base-sepolia/admin", "http://demo:8789", R)).toBeNull();
     expect(demoRoute("/demo/admin", "http://demo:8789", R)).toBeNull();
     expect(demoRoute("/demo/base-sepolia/../start", "http://demo:8789", R)).toBeNull();

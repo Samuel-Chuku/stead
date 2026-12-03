@@ -856,7 +856,7 @@ export class Steward {
       try {
         await this.ensureRegistered();
         // optional: test tokens from Aave's faucet and Pool approvals, so a won top-up is one tx
-        if (process.env.STEWARD_FUND_ON_START === "true") await this.fund();
+        if (setting("STEWARD_FUND_ON_START") === "true") await this.fund();
         break;
       } catch (e) {
         log(this.name, `start-up failed: ${(e as Error).message}; retrying in 30 s`);

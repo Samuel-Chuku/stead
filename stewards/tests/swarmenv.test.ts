@@ -14,6 +14,20 @@ describe("the swarm steward's settings file", () => {
   });
 });
 
+describe("the Sepolia market option", () => {
+  it("names sepolia-demo, Sepolia market 1 and minting at start, and no multi-market or ETH top-up settings", () => {
+    const f = swarmEnvFile({ account: "bob-deep.swarm.steadfi.testnet", strategy: "deep", privateKey: "ed25519:x", contract: "sepolia-demo.steadfi.testnet" });
+    expect(f).toContain("NEAR_CONTRACT_ID=sepolia-demo.steadfi.testnet");
+    expect(f).toContain("STEAD_EVM=sepolia");
+    expect(f).toContain("STEAD_MARKET_ID=1");
+    expect(f).toContain("STEWARD_FUND_ON_START=true");
+    expect(f).not.toMatch(/STEAD_MARKETS=|STEWARD_TOPUP_FROM_ETH/);
+  });
+  it("refuses a contract the swarm doesn't join", () => {
+    expect(() => swarmEnvFile({ account: "a-deep.swarm.steadfi.testnet", strategy: "deep", privateKey: "ed25519:x", contract: "steadfi.testnet" as any })).toThrow(/one of/);
+  });
+});
+
 describe("NEAR_PRIVATE_KEY", () => {
   afterEach(() => {
     delete process.env.NEAR_PRIVATE_KEY;
@@ -41,5 +55,31 @@ describe("status reports switch", () => {
     expect(reportsOn(none, "mainnet")).toBe(false);
     expect(reportsOn(() => "off", "testnet")).toBe(false);
     expect(reportsOn(() => "on", "mainnet")).toBe(true);
+  });
+});
+
+describe("the chain from a swarm steward's settings file", () => {
+  afterEach(() => {
+    delete process.env.STEAD_ENV_FILE;
+    vi.resetModules();
+  });
+  it("STEAD_EVM in the file named by STEAD_ENV_FILE picks the chain (else the local fork)", async () => {
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const f = join(mkdtempSync(join(tmpdir(), "stead-swarm-")), ".env.swarm");
+    writeFileSync(f, "STEAD_EVM=sepolia\nNEAR_NETWORK=testnet\n");
+    const saved = process.env.STEAD_EVM;
+    delete process.env.STEAD_EVM;
+    try {
+      process.env.STEAD_ENV_FILE = f;
+      vi.resetModules();
+      expect((await import("../src/config.js")).cfg.evm).toBe("sepolia");
+      writeFileSync(f, "NEAR_NETWORK=testnet\n");
+      vi.resetModules();
+      expect((await import("../src/config.js")).cfg.evm).toBe("fork");
+    } finally {
+      if (saved !== undefined) process.env.STEAD_EVM = saved;
+    }
   });
 });

@@ -31,13 +31,15 @@ export function aiMode(): Report["ai"] {
 }
 
 /** One signed report for this steward: its strategy, settings and markets as it holds them now. */
-export async function sendReport(label: string, account: string, strategy: string, settings: Record<string, number>, markets: number[]): Promise<void> {
+export async function sendReport(label: string, account: string, strategy: string, settings: Record<string, number>, markets: number[]): Promise<boolean> {
   const r: Report = { v: 1, account, contract: cfg.contract, atMs: Date.now(), version, strategy, settings, markets, ai: aiMode() };
   try {
     const res = await fetch(`${feedUrl()}/swarm/report`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(signReport(nearKey(account), r)), signal: AbortSignal.timeout(10_000) });
     if (!res.ok && res.status !== 429) log(label, `status report not taken (${res.status}): ${(await res.text()).slice(0, 120)}`);
+    return res.ok;
   } catch (e) {
     log(label, `status report not sent: ${(e as Error).message.split("\n")[0]}`);
+    return false;
   }
 }
 
@@ -48,7 +50,10 @@ export function reporter(label: string, account: string, read: () => { strategy:
     if (!reportsOn() || Date.now() - lastAt < REPORT.everyMs) return;
     lastAt = Date.now();
     const s = read();
-    void sendReport(label, account, s.strategy, s.settings, s.markets);
+    // not taken (e.g. sent just before its registration landed): try again in a minute, not in REPORT.everyMs
+    void sendReport(label, account, s.strategy, s.settings, s.markets).then((ok) => {
+      if (!ok) lastAt = Date.now() - REPORT.everyMs + 60_000;
+    });
   };
 }
 
@@ -58,7 +63,7 @@ export async function askTestEth(label: string, account: string, chainIds: numbe
   if (cfg.nearNetwork === "mainnet" || env("STEWARD_TESTETH", "on") === "off") return;
   for (const id of new Set(chainIds)) {
     const chain = chainById(id)?.key;
-    if (chain !== "base-sepolia" && chain !== "arbitrum-sepolia") continue;
+    if (chain !== "base-sepolia" && chain !== "arbitrum-sepolia" && chain !== "sepolia") continue;
     const atMs = Date.now();
     try {
       const s = signNep413(nearKey(account), testEthMessage(chain, account, atMs), TESTETH_RECIPIENT);

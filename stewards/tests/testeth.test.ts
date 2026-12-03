@@ -2,7 +2,7 @@
 // within the day's total, with the demo's reserve kept back; a send is recorded before it goes out.
 import { describe, expect, it } from "vitest";
 import { KeyPair } from "near-api-js";
-import { checkTestEthLimits, checkTestEthRequest, freshTestEth, nep413Hash, recordTestEth, testEthMessage, TESTETH } from "../src/testeth.js";
+import { checkTestEthLimits, checkTestEthRequest, freshTestEth, nep413Hash, recordTestEth, testEthMessage, TESTETH, testEthOf } from "../src/testeth.js";
 
 const NOW = Date.UTC(2026, 11, 1, 12);
 const kp = KeyPair.fromRandom("ed25519");
@@ -56,5 +56,22 @@ describe("test ETH limits", () => {
     for (let i = 0; i < TESTETH.perDay; i++) recordTestEth(st, `k${i}`, `n${i}`, NOW, "0x");
     expect(checkTestEthLimits(st, "new", NOW, RICH)).toMatchObject({ ok: false, status: 429 });
     expect(checkTestEthLimits(freshTestEth(), "new", NOW, TESTETH.reserveFloorWei)).toMatchObject({ ok: false, status: 503 });
+  });
+});
+
+describe("Sepolia test ETH (gas for stewards on the Sepolia market)", () => {
+  it("is smaller and capped at 10 a day; the other chains keep their limits", () => {
+    expect(testEthOf("sepolia")).toEqual({ amountWei: 10n ** 16n, perDay: 10 });
+    expect(testEthOf("base-sepolia")).toEqual({ amountWei: TESTETH.amountWei, perDay: TESTETH.perDay });
+    const st = freshTestEth();
+    const now = Date.parse("2026-12-03T10:00:00Z");
+    st.day = "2026-12-03";
+    st.today = 10;
+    expect(checkTestEthLimits(st, "sepolia:x", now, 10n ** 19n, "sepolia")).toMatchObject({ ok: false, status: 429 });
+    expect(checkTestEthLimits(st, "base-sepolia:x", now, 10n ** 19n, "base-sepolia").ok).toBe(true);
+  });
+  it("keeps the demo's reserve floor", () => {
+    expect(checkTestEthLimits(freshTestEth(), "k", Date.now(), TESTETH.reserveFloorWei + 10n ** 16n - 1n, "sepolia")).toMatchObject({ ok: false, status: 503 });
+    expect(checkTestEthLimits(freshTestEth(), "k", Date.now(), TESTETH.reserveFloorWei + 10n ** 16n, "sepolia").ok).toBe(true);
   });
 });

@@ -265,7 +265,7 @@ export type BoardSteward = {
   account: string; tag: "STEAD" | "SWARM" | "OUTSIDE"; contracts: string[]; removed: boolean;
   liveness: "live" | "silent" | "no reports"; lastReportAtMs: number | null;
   report: { strategy: string; settings: Record<string, number>; markets: number[]; ai: string; version: string } | null;
-  home: string | null; capital: { chain: string; eth: string; weth: string }[]; capitalAtMs: number | null;
+  home: string | null; capital: { chain: string; eth: string; asset?: string; units?: string; decimals?: number; weth?: string }[]; capitalAtMs: number | null;
 };
 export async function loadBoard(): Promise<BoardSteward[] | null> {
   try {
@@ -283,7 +283,10 @@ const liveChip = (b: BoardSteward | undefined) => {
   return `<span class="st-state st-state--${k}"><span class="st-state-dot" aria-hidden="true"></span>${t}</span>`;
 };
 const eth = (wei: string) => (Number(BigInt(wei) / 10n ** 12n) / 1e6).toFixed(4);
-const CHAIN_WORD: Record<string, string> = { "base-sepolia": "Base Sepolia", "arbitrum-sepolia": "Arbitrum Sepolia" };
+const CHAIN_WORD: Record<string, string> = { "base-sepolia": "Base Sepolia", "arbitrum-sepolia": "Arbitrum Sepolia", sepolia: "Sepolia" };
+/** A capital row's collateral: the asset and amount (an older feed answers with `weth` only). */
+const held = (c: BoardSteward["capital"][number]) => ({ asset: c.asset ?? "WETH", units: c.units ?? c.weth ?? "0", decimals: c.decimals ?? 18 });
+const tokenAmt = (units: string, decimals: number) => (Number(BigInt(units) / 10n ** BigInt(Math.max(0, decimals - 6))) / 1e6).toFixed(4);
 const AI_WORD: Record<string, string> = { off: "off: the strategy's planner bids alone", own: "on, its own model", "near-ai-signed": "on, NEAR AI with signed answers" };
 function stewardsPage(rec: Records, live: boolean, board: BoardSteward[] | null) {
   const byAcct = new Map((board ?? []).map((b) => [b.account, b]));
@@ -298,7 +301,7 @@ function stewardsPage(rec: Records, live: boolean, board: BoardSteward[] | null)
     const tag = b?.tag ?? (id ? "STEAD" : "OUTSIDE");
     const strategy = b?.report?.strategy ?? id;
     const sub = id ? `risk appetite ${RISK_WORD[RISK[id]]}` : strategy ? `started as ${esc(strategy)}` : "registered steward";
-    const capital = b?.capital.filter((c) => c.eth !== "0" || c.weth !== "0") ?? [];
+    const capital = b?.capital.filter((c) => c.eth !== "0" || held(c).units !== "0") ?? [];
     return {
       chain: "Sepolia",
       group: tag.toLowerCase(),
@@ -312,7 +315,7 @@ function stewardsPage(rec: Records, live: boolean, board: BoardSteward[] | null)
         ...(id ? ([["Strategy", STRATEGY[id]]] as [string, string][]) : strategy ? ([["Strategy", `started as ${esc(strategy)}; its own settings below`]] as [string, string][]) : []),
         ...(b?.report ? ([["Settings", `<span class="st-mono">${esc(Object.entries(b.report.settings).map(([k, v]) => `${k} ${v}`).join(" · "))}</span>`], ["AI tuning", esc(AI_WORD[b.report.ai] ?? b.report.ai)], ["Version", `<span class="st-mono">${esc(b.report.version)}</span>`]] as [string, string][]) : []),
         ["Status", !b ? "the feed didn't answer" : b.removed ? "removed by the contract owner: no new bids; open claims still settle" : b.liveness === "live" ? `running: last signed report ${ago(b.lastReportAtMs!)}` : b.liveness === "silent" ? `no signed report since ${ago(b.lastReportAtMs!)}` : "registered; it has sent no signed report (an older version, or not running)"],
-        ["Capital", !b ? "—" : capital.length ? capital.map((c) => `${CHAIN_WORD[c.chain] ?? c.chain}: ${eth(c.eth)} ETH${c.weth !== "0" ? ` + ${eth(c.weth)} WETH` : ""}`).join("<br>") + (b.capitalAtMs ? `<br><span class="st-quiet">read on chain from its home ${ago(b.capitalAtMs)}</span>` : "") : "none on Base Sepolia or Arbitrum Sepolia"],
+        ["Capital", !b ? "—" : capital.length ? capital.map((c) => { const h = held(c); return `${CHAIN_WORD[c.chain] ?? c.chain}: ${eth(c.eth)} ETH${h.units !== "0" ? ` + ${tokenAmt(h.units, h.decimals)} ${esc(h.asset)}` : ""}`; }).join("<br>") + (b.capitalAtMs ? `<br><span class="st-quiet">read on chain from its home ${ago(b.capitalAtMs)}</span>` : "") : "none on Base Sepolia, Arbitrum Sepolia or Sepolia"],
         ...(b?.home ? ([["Home address", `<span class="st-mono">${esc(b.home)}</span>`]] as [string, string][]) : []),
         ["Claims", `${s.claimsOpen} open, ${s.claimsTotal} in all`],
         ["Last win", s.lastWinAtMs ? ago(s.lastWinAtMs) : "none yet"],
