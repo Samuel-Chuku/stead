@@ -171,6 +171,9 @@ export function swarmFeed(o: { contracts: string[]; mpc: string; io: ChainIo; st
   /** GET /stewards.json */
   async function list(): Promise<object> {
     const byAccount = new Map<string, StewardEntry>();
+    // a steward on several contracts reports from each; only some of those runs move money between
+    // chains, so its moves come from its newest report that carries any, whichever report is shown
+    const moves = new Map<string, { at: number; moves: NonNullable<Report["moves"]> }>();
     for (const c of o.contracts) {
       const ro = await rolesOf(c).catch(() => null);
       for (const account of ro?.stewards ?? []) {
@@ -184,8 +187,14 @@ export function swarmFeed(o: { contracts: string[]; mpc: string; io: ChainIo; st
           e.report = last.report;
           e.liveness = live;
         }
+        const mv = last?.report.moves;
+        if (last && mv?.length && last.receivedAt > (moves.get(account)?.at ?? -1)) moves.set(account, { at: last.receivedAt, moves: mv });
         byAccount.set(account, e);
       }
+    }
+    for (const e of byAccount.values()) {
+      const m = moves.get(e.account);
+      if (m && e.report && !e.report.moves?.length) e.report = { ...e.report, moves: m.moves };
     }
     const order = { STEAD: 0, SWARM: 1, OUTSIDE: 2 } as const;
     const stewards = [...byAccount.values()].slice(0, MAX_STEWARDS).sort((a, b) => order[a.tag] - order[b.tag] || a.account.localeCompare(b.account));

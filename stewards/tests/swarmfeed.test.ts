@@ -10,7 +10,7 @@ const ALICE = "alice-patient.swarm.steadfi.testnet";
 const key = KeyPair.fromRandom("ed25519");
 const T0 = 1_800_000_000_000;
 
-function setup(over: Partial<{ stewards: string[]; removed: string[]; keyOk: boolean; down: boolean }> = {}) {
+function setup(over: Partial<{ stewards: string[]; removed: string[]; keyOk: boolean; down: boolean; contracts: string[] }> = {}) {
   let t = T0;
   const calls = { roles: 0, keys: 0, read: [] as string[] };
   const o = { stewards: [ALICE, "patient.steadfi.testnet", "someone.testnet"], removed: [] as string[], keyOk: true, down: false, ...over };
@@ -35,7 +35,7 @@ function setup(over: Partial<{ stewards: string[]; removed: string[]; keyOk: boo
       return chain === "base-sepolia" ? { eth: 10n ** 16n, units: 0n } : chain === "arbitrum-sepolia" ? { eth: 0n, units: 2n * 10n ** 15n } : { eth: 0n, units: 5n * 10n ** 18n };
     },
   };
-  const f = swarmFeed({ contracts: [C], mpc: "v1.signer-prod.testnet", io, now: () => t });
+  const f = swarmFeed({ contracts: over.contracts ?? [C], mpc: "v1.signer-prod.testnet", io, now: () => t });
   const body = (r: Partial<Report> = {}, account = ALICE) => JSON.stringify(signReport(key.toString(), { v: 1, account, contract: C, atMs: t, version: "0.1.0", strategy: "patient", settings: { spreadBps: 150 }, markets: [0, 1], ai: "off", ...r }));
   return { f, body, calls, tick: (ms: number) => (t += ms), o };
 }
@@ -132,5 +132,19 @@ describe("a reported wallet", () => {
     expect(s.calls.read.length).toBeGreaterThan(0);
     expect(s.calls.read).not.toContain(WALLET);
     expect(((await s.f.list()) as any).stewards[0].wallet).toBeNull();
+  });
+});
+
+describe("moves from a steward on several contracts", () => {
+  const MOVE = { at: T0, from: "base-sepolia:ETH", to: "arbitrum-sepolia:ETH", out: "5100000000000000", state: "delivered" as const, dep: "0x" + "ab".repeat(32), ms: 33382 };
+  it("the board keeps its moves when a later report from another contract carries none", async () => {
+    const D = "steadfi.testnet";
+    const s = setup({ stewards: ["pool.steadfi.testnet"], contracts: [C, D] });
+    expect(await s.f.report(s.body({ moves: [MOVE] }, "pool.steadfi.testnet"))).toMatchObject({ status: 200 });
+    s.tick(5_000);
+    expect(await s.f.report(s.body({ contract: D }, "pool.steadfi.testnet"))).toMatchObject({ status: 200 });
+    const e = ((await s.f.list()) as any).stewards[0];
+    expect(e.report.contract).toBe(D);
+    expect(e.report.moves).toEqual([MOVE]);
   });
 });
