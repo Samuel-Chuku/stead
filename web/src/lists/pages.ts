@@ -278,8 +278,10 @@ export async function loadBoard(): Promise<BoardSteward[] | null> {
   }
 }
 const LIVE_WORD: Record<BoardSteward["liveness"], [string, "done" | "quiet"]> = { live: ["Live", "done"], silent: ["Silent", "quiet"], "no reports": ["No reports", "quiet"] };
-const liveChip = (b: BoardSteward | undefined) => {
-  if (!b) return `<span class="st-state st-state--quiet"><span class="st-state-dot" aria-hidden="true"></span>Not read</span>`;
+// `gone`: the feed answered and this account is on none of its contracts (it bid in a recorded rescue, then
+// was removed or its contract stopped being followed)
+const liveChip = (b: BoardSteward | undefined, gone = false) => {
+  if (!b) return `<span class="st-state st-state--quiet"><span class="st-state-dot" aria-hidden="true"></span>${gone ? "Not registered" : "Not read"}</span>`;
   if (b.removed) return `<span class="st-state st-state--quiet"><span class="st-state-dot" aria-hidden="true"></span>Removed</span>`;
   const [t, k] = LIVE_WORD[b.liveness];
   return `<span class="st-state st-state--${k}"><span class="st-state-dot" aria-hidden="true"></span>${t}</span>`;
@@ -352,15 +354,16 @@ function stewardsPage(rec: Records, live: boolean, board: BoardSteward[] | null)
     const id = isSteward(s.name) ? s.name : null;
     const b = byAcct.get(s.account);
     const tag = b?.tag ?? (id ? "STEAD" : "OUTSIDE");
+    const gone = !!board && !b;
     const strategy = b?.report?.strategy ?? id;
-    const sub = id ? `risk appetite ${RISK_WORD[RISK[id]]}` : strategy ? `started as ${esc(strategy)}` : "registered steward";
+    const sub = id ? `risk appetite ${RISK_WORD[RISK[id]]}` : strategy ? `started as ${esc(strategy)}` : gone ? "no longer registered" : "registered steward";
     const capital = b?.capital.filter((c) => c.eth !== "0" || held(c).units !== "0") ?? [];
     return {
       chain: "Sepolia",
       group: tag.toLowerCase(),
       cells: [
         `<span class="st-item-who">${tile(s.name, 28)}<span><span class="st-item-main" title="${esc(s.account)}">${esc(nameOf(s.name))} <span class="st-steward-tag" data-tag="${tag}">${tag}</span></span><span class="st-item-sub">${sub}</span></span></span>`,
-        liveChip(b),
+        liveChip(b, gone),
         `<span class="st-item-main">${s.wins} won</span><span class="st-item-sub">of ${s.bids} bids</span>`,
         capitalCell(b),
         `<span class="st-item-main">${usd(s.premiumUsd)}</span><span class="st-item-sub">premiums earned</span>`,
@@ -368,7 +371,7 @@ function stewardsPage(rec: Records, live: boolean, board: BoardSteward[] | null)
       details: [
         ...(id ? ([["Strategy", STRATEGY[id]]] as [string, string][]) : strategy ? ([["Strategy", `started as ${esc(strategy)}; its own settings below`]] as [string, string][]) : []),
         ...(b?.report ? ([["Settings", `<span class="st-mono">${esc(Object.entries(b.report.settings).map(([k, v]) => `${k} ${v}`).join(" · "))}</span>`], ["AI tuning", esc(AI_WORD[b.report.ai] ?? b.report.ai)], ["Version", `<span class="st-mono">${esc(b.report.version)}</span>`]] as [string, string][]) : []),
-        ["Status", !b ? "the feed didn't answer" : b.removed ? "removed by the contract owner: no new bids; open claims still settle" : b.liveness === "live" ? `running: last signed report ${ago(b.lastReportAtMs!)}` : b.liveness === "silent" ? `no signed report since ${ago(b.lastReportAtMs!)}` : "registered; it has sent no signed report (an older version, or not running)"],
+        ["Status", gone ? "no longer registered on the contracts this board follows: it bid in the rescues recorded here" : !b ? "the feed didn't answer" : b.removed ? "removed by the contract owner: no new bids; open claims still settle" : b.liveness === "live" ? `running: last signed report ${ago(b.lastReportAtMs!)}` : b.liveness === "silent" ? `no signed report since ${ago(b.lastReportAtMs!)}` : "registered; it has sent no signed report (an older version, or not running)"],
         ...(b?.report?.moves?.length ? ([[`Moves between chains <span class="st-quiet" title="${esc(MOVES_TIP)}">· ${MOVES_NOTE}</span>`, `<ol class="st-moves">${b.report.moves.map((m) => moveLine(m, b.hashChains)).join("")}</ol>`]] as [string, string][]) : []),
         ["Capital", !b ? "—" : capital.length ? capital.map((c) => { const h = held(c); return `${CHAIN_WORD[c.chain] ?? c.chain}: ${eth(c.eth)} ETH${h.units !== "0" ? ` + ${tokenAmt(h.units, h.decimals)} ${esc(h.asset)}` : ""}`; }).join("<br>") + (b.capitalAtMs ? `<br><span class="st-quiet">read on chain from its ${b.wallet ? "home and its own wallet" : "home"} ${ago(b.capitalAtMs)}</span>` : "") : "none on Base Sepolia, Arbitrum Sepolia or Sepolia"],
         ...(b?.home ? ([["Home address", `<span class="st-mono">${esc(b.home)}</span>`]] as [string, string][]) : []),
