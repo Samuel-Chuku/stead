@@ -243,3 +243,17 @@ describe("bidding with moves on testnet (STEWARD_TREASURY=live)", () => {
     expect(timeModel(t, false, "arbitrum-sepolia", false).deliver("base-sepolia:ETH", "arbitrum-sepolia:ETH", 60)).toBe(60_000);
   });
 });
+
+describe("a top-up after a failed bring", () => {
+  const share = 6_000_000_000_000_000n;
+  it("goes ahead only when what is held covers the share, in the token or in ETH above the gas reserve", async () => {
+    const { heldCoversTopup, GAS_RESERVE } = await import("../src/treasury.js");
+    for (const chain of ["arbitrum", "arbitrum-sepolia"] as const) {
+      expect(heldCoversTopup({ eth: 0n, token: share }, share, chain)).toBe(true);
+      expect(heldCoversTopup({ eth: share + GAS_RESERVE[chain], token: 0n }, share, chain)).toBe(true);
+      // short by one wei, or ETH that would eat the gas reserve: nothing is sent
+      expect(heldCoversTopup({ eth: 0n, token: share - 1n }, share, chain)).toBe(false);
+      expect(heldCoversTopup({ eth: share + GAS_RESERVE[chain] - 1n, token: 0n }, share, chain)).toBe(false);
+    }
+  });
+});

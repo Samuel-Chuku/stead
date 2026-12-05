@@ -9,6 +9,8 @@ const C = "multi.steadfi.testnet";
 const ALICE = "alice-patient.swarm.steadfi.testnet";
 const key = KeyPair.fromRandom("ed25519");
 const T0 = 1_800_000_000_000;
+/** Where the fake chains hold each move hash. */
+const TX_ON: Record<string, string> = {};
 
 function setup(over: Partial<{ stewards: string[]; removed: string[]; keyOk: boolean; down: boolean; contracts: string[] }> = {}) {
   let t = T0;
@@ -29,6 +31,9 @@ function setup(over: Partial<{ stewards: string[]; removed: string[]; keyOk: boo
       calls.keys++;
       if (o.down) throw new Error("rpc down");
       return o.keyOk;
+    },
+    async txFound(chain, hash) {
+      return TX_ON[hash] === chain;
     },
     async balances(chain, who) {
       calls.read.push(who);
@@ -146,5 +151,20 @@ describe("moves from a steward on several contracts", () => {
     const e = ((await s.f.list()) as any).stewards[0];
     expect(e.report.contract).toBe(D);
     expect(e.report.moves).toEqual([MOVE]);
+  });
+});
+
+describe("a move's hashes, each on its own chain", () => {
+  it("the delivery links to the destination and the excess a venue returned to the source chain", async () => {
+    const DEL = "0x" + "a2".repeat(32), BACK = "0x" + "3a".repeat(32), DEP = "0x" + "3b".repeat(32);
+    TX_ON[DEL] = "arbitrum-sepolia";
+    TX_ON[BACK] = "base-sepolia";
+    TX_ON[DEP] = "base-sepolia";
+    const s = setup({ stewards: ["pool.steadfi.testnet"] });
+    const move = { at: T0, from: "base-sepolia:ETH", to: "arbitrum-sepolia:ETH", out: "5100000000000000", state: "delivered" as const, dep: DEP, del: ["CUjuLNL6gWf9FycnkCCwj2714X6e92eocXoVzEeVAxBx", DEL, BACK], ms: 33382 };
+    expect(await s.f.report(s.body({ moves: [move] }, "pool.steadfi.testnet"))).toMatchObject({ status: 200 });
+    await s.f.refreshCapital();
+    const e = ((await s.f.list()) as any).stewards[0];
+    expect(e.hashChains).toEqual({ [DEL]: "arbitrum-sepolia", [BACK]: "base-sepolia", [DEP]: "base-sepolia" });
   });
 });

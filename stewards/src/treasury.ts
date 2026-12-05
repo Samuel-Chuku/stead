@@ -73,6 +73,14 @@ export const GAS_RESERVE: Record<TreasuryChain, bigint> = {
   "arbitrum-sepolia": 100_000_000_000_000n,
   near: 0n,
 };
+/** After a bring from another chain fails or runs late: whether the steward already holds enough on the
+ *  rescue's chain to top up anyway, in the collateral token or in ETH (through Aave's gateway, keeping
+ *  the chain's gas reserve). If not, nothing is sent (a short top-up would only revert and burn gas) and
+ *  the next tick tries again within the window. The same rule on mainnet and testnet. */
+export function heldCoversTopup(held: { eth: bigint; token: bigint }, share: bigint, chain: TreasuryChain): boolean {
+  return held.token >= share || held.eth >= share + GAS_RESERVE[chain];
+}
+
 /** What can be spent of a holding: all of a token, a native coin less the chain's gas reserve. */
 export function spendable(a: Asset, units: bigint): bigint {
   if (a.kind !== "native") return units;

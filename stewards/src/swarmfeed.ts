@@ -15,6 +15,8 @@ export type ChainIo = {
   hasKey: (account: string, publicKey: string) => Promise<boolean>;
   /** ETH and the chain's collateral token (smallest units) of an address on an EVM testnet. */
   balances: (chain: CapitalChain, address: Address) => Promise<{ eth: bigint; units: bigint }>;
+  /** True when an EVM transaction hash is on that testnet (a reported move's hash, checked before it is linked). */
+  txFound?: (chain: CapitalChain, hash: string) => Promise<boolean>;
 };
 
 export type StewardEntry = {
@@ -31,6 +33,9 @@ export type StewardEntry = {
   /** Read on chain, never from a report: smallest units as decimal strings, with when it was read. */
   capital: { chain: string; eth: string; asset: string; units: string; decimals: number }[];
   capitalAtMs: number | null;
+  /** Where each EVM hash of its reported moves really is, read on chain: a venue lists the delivery and
+   *  any excess it returned on the source chain together, so the board links each to its own chain. */
+  hashChains: Record<string, string>;
 };
 
 const ROLES_MS = 5 * 60_000;
@@ -56,6 +61,8 @@ export function swarmFeed(o: { contracts: string[]; mpc: string; io: ChainIo; st
   const roles = new Map<string, { at: number; stewards: Set<string>; removed: Set<string> }>();
   const keys = new Map<string, { at: number; ok: boolean }>();
   const capital = new Map<string, { at: number; rows: StewardEntry["capital"] }>();
+  // hash to the chain it was found on ("" = on neither of its move's chains); fixed once found
+  const hashChain = new Map<string, string>();
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
   async function rolesOf(contract: string, maxAgeMs = ROLES_MS) {
@@ -136,8 +143,34 @@ export function swarmFeed(o: { contracts: string[]; mpc: string; io: ChainIo; st
     return rs[0]?.report.wallet ?? null;
   }
 
+  /** Find, on chain, where each EVM hash of the reported moves is: the destination first, then the source.
+   *  At most 20 lookups a call; a hash found is never looked up again. */
+  async function refreshMoveHashes(): Promise<void> {
+    if (!o.io.txFound) return;
+    let budget = 20;
+    for (const { report } of Object.values(st.last)) {
+      for (const m of report.moves ?? []) {
+        const to = m.to.split(":")[0], from = m.from.split(":")[0];
+        for (const h of [m.dep, ...(m.del ?? [])]) {
+          if (!h || !h.startsWith("0x") || hashChain.has(h) || budget <= 0) continue;
+          for (const ch of [to, from]) {
+            if (!(ch in CAPITAL_ASSETS) || budget-- <= 0) continue;
+            const yes = await o.io.txFound(ch as CapitalChain, h).catch(() => null);
+            if (yes === null) break; // unreadable now: try again next time
+            if (yes) {
+              hashChain.set(h, ch);
+              break;
+            }
+            if (ch === from) hashChain.set(h, "");
+          }
+        }
+      }
+    }
+  }
+
   /** Re-read every registered steward's home balances when due (call from a loop; one steward at a time). */
   async function refreshCapital(): Promise<void> {
+    await refreshMoveHashes().catch(() => {});
     const all = new Set<string>();
     for (const c of o.contracts) for (const s of (await rolesOf(c).catch(() => null))?.stewards ?? []) all.add(s);
     for (const account of [...all].slice(0, MAX_STEWARDS)) {
@@ -177,7 +210,7 @@ export function swarmFeed(o: { contracts: string[]; mpc: string; io: ChainIo; st
     for (const c of o.contracts) {
       const ro = await rolesOf(c).catch(() => null);
       for (const account of ro?.stewards ?? []) {
-        const e = byAccount.get(account) ?? { account, tag: tagOf(account), contracts: [], removed: false, liveness: "no reports" as Liveness, lastReportAtMs: null, report: null, home: homes[account] ?? null, wallet: walletOf(account), capital: capital.get(account)?.rows ?? [], capitalAtMs: capital.get(account)?.at ?? null };
+        const e = byAccount.get(account) ?? { account, tag: tagOf(account), contracts: [], removed: false, liveness: "no reports" as Liveness, lastReportAtMs: null, report: null, home: homes[account] ?? null, wallet: walletOf(account), capital: capital.get(account)?.rows ?? [], capitalAtMs: capital.get(account)?.at ?? null, hashChains: {} };
         e.contracts.push(c);
         if (ro!.removed.has(account)) e.removed = true;
         const live = livenessOf(st, c, account, now());
@@ -195,6 +228,7 @@ export function swarmFeed(o: { contracts: string[]; mpc: string; io: ChainIo; st
     for (const e of byAccount.values()) {
       const m = moves.get(e.account);
       if (m && e.report && !e.report.moves?.length) e.report = { ...e.report, moves: m.moves };
+      for (const mv of e.report?.moves ?? []) for (const h of [mv.dep, ...(mv.del ?? [])]) if (h && hashChain.get(h)) e.hashChains[h] = hashChain.get(h)!;
     }
     const order = { STEAD: 0, SWARM: 1, OUTSIDE: 2 } as const;
     const stewards = [...byAccount.values()].slice(0, MAX_STEWARDS).sort((a, b) => order[a.tag] - order[b.tag] || a.account.localeCompare(b.account));
@@ -238,6 +272,15 @@ export function chainIo(rd: { view: (c: string, m: string, a: object) => Promise
       }
       const [eth, units] = await Promise.all([c.getBalance({ address }), c.readContract({ address: CAPITAL_ASSETS[chain].token, abi: erc20, functionName: "balanceOf", args: [address] }) as Promise<bigint>]);
       return { eth, units };
+    },
+    async txFound(chain, hash) {
+      let c = clients.get(chain);
+      if (!c) {
+        c = createPublicClient({ transport: http(chainByKey(chain)!.rpcs[0], { timeout: 8_000 }) });
+        clients.set(chain, c);
+      }
+      const t = await c.getTransaction({ hash: hash as `0x${string}` }).catch((e) => (/not be found|not found/i.test(String((e as Error).message)) ? null : Promise.reject(e)));
+      return !!t;
     },
   };
 }

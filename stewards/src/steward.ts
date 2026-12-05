@@ -19,7 +19,7 @@ import { adjust, aiConfig, aiEnabled, aiWarning, type AiContext } from "./ai.js"
 import { log, short, fmt } from "./log.js";
 import { defaultChain, onOf, priceOn, balanceOn, type ChainContext } from "./chain.js";
 import { collateralNeed, survey, timingsFor, treasuryChainOf, type Survey } from "./treasuryio.js";
-import { GAS_RESERVE, describeInventory, type AssetKey } from "./treasury.js";
+import { GAS_RESERVE, describeInventory, heldCoversTopup, type AssetKey } from "./treasury.js";
 import { executeMove, limitsFromEnv } from "./mover.js";
 import { realMoveDeps } from "./moverio.js";
 import { treasuryLiveFor, venueFor } from "./venue.js";
@@ -748,10 +748,15 @@ export class Steward {
       if (this.treasuryLive) {
         const need = collateralNeed(treasuryChainOf(this.x.evm)!, a.cSym, share, 0, this.network);
         const bring = need ? this.bringFunds("topup", r.id, need.accept, share, Number(BigInt(r.topup_deadline) / 1_000_000n)) : Promise.resolve();
-        // testnet: a bring that fails or runs late falls back to what is already held here; mainnet keeps
-        // its rule (no top-up without the funds in hand)
-        if (this.network === "testnet") await bring.catch((e) => log(this.name, `treasury: top-up for rescue ${r.id}: ${(e as Error).message.split("\n")[0]}; topping up with what is held here`));
-        else await bring;
+        // a bring that fails or runs late falls back to what is already held here, when that covers the
+        // share; otherwise nothing is sent and the next tick tries again (never a top-up without the funds)
+        await bring.catch(async (e) => {
+          const chain = treasuryChainOf(this.x.evm)!;
+          const held = { eth: await this.x.pub.getBalance({ address: this.evm.address }), token: (await this.x.pub.readContract({ address: a.collateral, abi: erc20Abi, functionName: "balanceOf", args: [this.evm.address] })) as bigint };
+          const why = (e as Error).message.split("\n")[0];
+          if (!heldCoversTopup(held, share, chain)) throw new Error(`treasury: top-up for rescue ${r.id}: ${why}; what is held here doesn't cover the share yet`);
+          log(this.name, `treasury: top-up for rescue ${r.id}: ${why}; topping up with what is held here`);
+        });
       }
       const gatewayOk = a.cSym === "WETH" && !!this.x.aave.wethGateway && (await this.marketVerified());
       const viaGateway = (intentsCapitalOn(this.x.evm, cfg.nearNetwork, a.cSym, !!this.intents) || this.topupFromEth) && gatewayOk;
