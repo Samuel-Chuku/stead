@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-01T17:48:41.339Z",
+ "generated": "2026-12-05T06:44:27.478Z",
  "mainnet": [
   {
    "file": "evidence/mainnet/2026-11-13T18-42-intents-preflight.json",
@@ -1339,8 +1339,8 @@
      "receiver": "app.usestead.near",
      "method": "bid",
      "link": "https://nearblocks.io/txns/DnJhKZPt9JJ87NpGDFwTmoVKucWedS5JoVtpt9js42jK",
-     "confirmed": false,
-     "status": "✗ not found (UNKNOWN_TRANSACTION)"
+     "confirmed": true,
+     "status": "✓"
     },
     {
      "chain": "near-mainnet",
@@ -1695,7 +1695,7 @@
      "status": "✓"
     }
    ],
-   "confirmed": 23,
+   "confirmed": 24,
    "total": 24,
    "state": {
     "checked": true,
@@ -2604,8 +2604,8 @@
      "receiver": "app.usestead.near",
      "method": "sign_action",
      "link": "https://nearblocks.io/txns/77UuHpWiSvfNTAgN1sjNjV6YP1QgjzwwEodkAYu13TUM",
-     "confirmed": false,
-     "status": "✗ not found (UNKNOWN_TRANSACTION)"
+     "confirmed": true,
+     "status": "✓"
     },
     {
      "chain": "base",
@@ -2720,7 +2720,7 @@
      "status": "✓"
     }
    ],
-   "confirmed": 53,
+   "confirmed": 54,
    "total": 54,
    "state": {
     "checked": true,
